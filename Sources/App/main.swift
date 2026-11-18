@@ -8,13 +8,14 @@ import Core
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     var server: MCPServer?
-    let tools = Tools()
+    let tools = Tools(demo: CommandLine.arguments.contains("--demo"))
 
     func applicationDidFinishLaunching(_ n: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "◎"
         if !CommandLine.arguments.contains("--status"), let token = try? TokenStore.standard.load() {
-            let s = MCPServer(token: token, tools: tools, includeSpike: CommandLine.arguments.contains("--spike"))
+            let s = MCPServer(token: token, tools: tools, includeSpike: CommandLine.arguments.contains("--spike"),
+                                includeDemo: CommandLine.arguments.contains("--demo"))
             s.onStateChange = { [weak self] in self?.refresh(); self?.writeStatus() }
             tools.onChange = { [weak self] in self?.refresh() }
             server = s
@@ -54,11 +55,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "over-the-shoulder \(OTS.version)", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: statusLine(), action: nil, keyEquivalent: "")
         menu.addItem(.separator())
+        if tools.guide != nil {
+            menu.addItem(withTitle: "End guide", action: #selector(endGuide), keyEquivalent: "")
+        }
         menu.addItem(withTitle: "Request permissions", action: #selector(request), keyEquivalent: "")
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        for m in menu.items where m.action == #selector(request) { m.target = self }
+        for m in menu.items where m.action == #selector(request) || m.action == #selector(endGuide) { m.target = self }
         item.menu = menu
     }
+
+    @objc func endGuide() { tools.endGuide(message: "Guide ended") }
 
     @objc func request() {
         _ = CGRequestScreenCaptureAccess()

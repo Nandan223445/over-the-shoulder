@@ -14,7 +14,7 @@ public enum ToolCatalog {
         or target_not_found, call look() and send a corrected step. Call end_guide when finished.
         """
 
-    public static func definitions(includeSpike: Bool = false) -> [[String: Any]] {
+    public static func definitions(includeSpike: Bool = false, includeDemo: Bool = false) -> [[String: Any]] {
         var tools: [[String: Any]] = [
             tool("start_guide",
                  "Start a guide session before any steps. Lights the 'seeing your screen' indicator. Returns session_id.",
@@ -67,6 +67,10 @@ public enum ToolCatalog {
         if includeSpike {
             tools.append(tool("spike_block", "Transport spike only: block for `seconds`, logging when the client gives up.",
                               ["seconds": num("How long to block.")], required: ["seconds"]))
+        }
+        if includeDemo {
+            tools.append(tool("demo_click", "Test fixture only (--demo): post a real mouse click at global screen points.",
+                              ["x": num("Global x in points."), "y": num("Global y in points.")], required: ["x", "y"]))
         }
         return tools
     }

@@ -11,5 +11,7 @@ let package = Package(
         .target(name: "Core"),
         .executableTarget(name: "App", dependencies: ["Core"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "CoreChecks", dependencies: ["Core"]),
+        .executableTarget(name: "GuideDemo", swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "PrivateStub", swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

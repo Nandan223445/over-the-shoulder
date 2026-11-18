@@ -39,8 +39,61 @@ enum AX {
                                            "tab", "textfield", "textarea", "combobox", "searchfield", "menubutton", "slider",
                                            "disclosuretriangle", "cell", "row"]
 
+    static let matchable: Set<String> = interactive.union(["statictext", "image", "dockitem", "text"])
+
+    /// Every labeled element worth matching a target against (controls plus static text and images).
+    static func candidates(pid: pid_t, budget: TimeInterval = 0.5) -> [AXItem] {
+        controls(pid: pid, limit: 1500, budget: budget, roles: matchable)
+    }
+
+    /// The deepest element at a global point, with its role, label and frame.
+    static func element(at p: CGPoint) -> AXItem? {
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, 0.3)
+        var el: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let e = el else { return nil }
+        // Walk up a few levels to the first labeled interactive element (a button's inner text, etc.).
+        var cur: AXUIElement? = e
+        for _ in 0..<4 {
+            guard let c = cur else { break }
+            let r = role(c)
+            if interactive.contains(r), let f = frame(of: c) { return AXItem(role: r, label: label(c) ?? "", rect: f) }
+            if let parent = attr(c, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() {
+                cur = (parent as! AXUIElement)
+            } else { break }
+        }
+        return AXItem(role: role(e), label: label(e) ?? "", rect: frame(of: e) ?? .zero)
+    }
+
+    /// The focused window's title for an app.
+    static func windowTitle(pid: pid_t) -> String? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        guard let w = attr(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() else { return nil }
+        return attr(w as! AXUIElement, kAXTitleAttribute) as? String
+    }
+
+    /// label → string value for labeled elements that carry one (text fields, checkboxes, popups).
+    static func values(pid: pid_t, budget: TimeInterval = 0.3) -> [String: String] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var queue = (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        var out: [String: String] = [:]
+        var head = 0
+        let deadline = Date().addingTimeInterval(budget)
+        while head < queue.count, head < 3000, Date() < deadline {
+            let el = queue[head]
+            head += 1
+            if let l = label(el) ?? (attr(el, kAXPlaceholderValueAttribute) as? String), let v = attr(el, kAXValueAttribute) {
+                if let s = v as? String { out[l] = s } else if let n = v as? NSNumber { out[l] = n.stringValue }
+            }
+            if let kids = attr(el, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: kids) }
+        }
+        return out
+    }
+
     /// Labeled interactive controls of an app's windows, breadth-first, within a time budget.
-    static func controls(pid: pid_t, limit: Int = 150, budget: TimeInterval = 0.8) -> [AXItem] {
+    static func controls(pid: pid_t, limit: Int = 150, budget: TimeInterval = 0.8, roles: Set<String> = interactive) -> [AXItem] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1.0)
         var queue = (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
@@ -52,7 +105,8 @@ enum AX {
             let el = queue[head]
             head += 1
             let r = role(el)
-            if interactive.contains(r), let l = label(el), let f = frame(of: el) {
+            if roles.contains(r), let l = label(el) ?? (r == "statictext" ? attr(el, kAXValueAttribute) as? String : nil), !l.isEmpty, l.count <= 120,
+               let f = frame(of: el) {
                 out.append(AXItem(role: r, label: l, rect: f))
             }
             if let kids = attr(el, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: kids) }

@@ -27,10 +27,10 @@ final class MCPServer {
     private(set) var state = "starting"
     var onStateChange: (() -> Void)?
 
-    init(port: Int = MCPServer.defaultPort, token: String, tools: Tools, includeSpike: Bool) {
+    init(port: Int = MCPServer.defaultPort, token: String, tools: Tools, includeSpike: Bool, includeDemo: Bool = false) {
         self.port = port
         self.guard_ = HTTPGuard(port: port, token: token)
-        self.mcp = MCPCore(tools: ToolCatalog.definitions(includeSpike: includeSpike),
+        self.mcp = MCPCore(tools: ToolCatalog.definitions(includeSpike: includeSpike, includeDemo: includeDemo),
                            name: OTS.name, version: OTS.version, instructions: ToolCatalog.instructions)
         self.tools = tools
     }

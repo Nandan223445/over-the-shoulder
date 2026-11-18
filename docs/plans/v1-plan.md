@@ -591,10 +591,10 @@ Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T1
 - [x] **T4 (P1, human ~4h / CC ~15min)** — CoreChecks runner + Core logic tables (matcher, coordinates, privacy patterns, timers EO11).
   - Files: `Sources/CoreChecks/main.swift`, `Sources/Core/*`
   - Verify: `swift run CoreChecks` exits 0 and fails on a planted bad case
-- [ ] **T5 (P1, human ~1d / CC ~30min)** — port the overlay + AX + click tracking. Add separate targets `GuideDemo` and `PrivateStub` (EO1).
+- [x] **T5 (P1, human ~1d / CC ~30min)** — port the overlay + AX + click tracking. Add separate targets `GuideDemo` and `PrivateStub` (EO1).
   - Files: `Sources/App/Overlay/*`, `Sources/GuideDemo/*`, `Sources/PrivateStub/*`
   - Verify: `scripts/e2e.mjs` points at the GuideDemo button with real CGEvent clicks
-- [ ] **T6 (P1, human ~2d / CC ~1h)** — StepRunner (data-driven table), `guide_step`/`wait` with pending, postconditions enum (O2, E-N3), wrong-click rule (O4), stall/timeout, step-only cancel (EO4), card actions enum.
+- [x] **T6 (P1, human ~2d / CC ~1h)** — StepRunner (data-driven table), `guide_step`/`wait` with pending, postconditions enum (O2, E-N3), wrong-click rule (O4), stall/timeout, step-only cancel (EO4), card actions enum.
   - Files: `Sources/Core/StepMachine.swift`, `Sources/Core/Postcondition.swift`, `Sources/App/SessionManager.swift`, `Sources/App/Watcher.swift`
   - Verify: CoreChecks + e2e flows from the test plan
 - [ ] **T7 (P1, human ~4h / CC ~20min)** — redaction in screenshots/text + the private filter, banners included (O7).
@@ -672,3 +672,6 @@ NO UNRESOLVED DECISIONS
   - **O3 hit rate: 10/10.** `claude -p --model sonnet` located the text-less devices icon from `look()` each time, centered on the icon (≈ $0.04 per try). Two test-design lessons: the target app must cover the terminal, or chat text on screen can leak answers (the agent correctly refused to trust it); and gate each try on the frontmost app.
   - **Moved to T6:** the 4 fps `SCStream` watcher, its `updateContentFilter` on window changes, and its CPU measurement. That is where the stream is consumed; `look()` doesn't need it.
 - **T4 result (2026-11-18):** PASS. Core now holds the matcher (ported rules), the step machine as a data table with `UserAction` as the single source for card buttons, postconditions (parse with field paths + evaluate over fakeable facts), `StepSpec` validation (`capture` → `not_in_v1`), the redactor, and the session/step clocks. CoreChecks covers every table transition, terminal absorption, both race orders, all 10 postconditions, arg errors, 9 secret shapes vs. 6 plain strings, and timer order. A planted table bug (card Done → showing) made the run fail, as required.
+- **T5 + T6 result (2026-11-18):** PASS. `scripts/e2e.mjs` (app in `--demo`, GuideDemo + PrivateStub fixtures, real CGEvent clicks) passes 3/3 consecutive runs, 20 checks each: pointer on an AX target + click → `done`/verified in ≈4.4 s; 2 wrong clicks → `wrong` + screenshot; idle → `stuck(stalled)` in ≈4 s with `stall_s: 3`; missing target → `target_not_found` + candidates; long step → `pending` at 25 s, `step_active` meanwhile, `wait` → `done`; client abort → step ends after the 10 s grace; PrivateStub text never in `look()`; `end_guide` → `no_session`.
+  - **Lesson (EO7 confirmed):** whole-display change detection made stalls impossible on a real desktop (a terminal spinner counts as change), and whole-screen averaging missed small changes. Fix: the SCStream follows only the front app's windows (refiltered when the user switches apps; switching counts as progress), with per-cell 64×40 averages and a 3/255 threshold. Wrong-click change wait is 1.5 s. Clicks the watcher ignores are logged with a reason (`click_ignored`).
+  - **T7 progress:** key-shaped text is blacked out in screenshots and redacted in look()/candidate text (unit-tested); PrivateStub verified live. Still open for T7: a live screenshot-redaction check.
