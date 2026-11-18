@@ -9,6 +9,7 @@ final class FirstMouseButton: NSButton {
 
 struct CardSpec: Equatable {
     var key = ""           // step id: a new key reopens a collapsed card
+    var header = "GUIDE"   // "STEP 2", "ALL DONE"…
     var title = ""
     var lines: [String] = []
     var tone: Tone = .info
@@ -124,7 +125,7 @@ final class Card: NSObject {
             let head = NSStackView()
             head.orientation = .horizontal
             head.spacing = 8
-            head.addArrangedSubview(label("OVER THE SHOULDER", size: 10.5, weight: .bold, color: tone))
+            head.addArrangedSubview(label(spec.header, size: 10.5, weight: .bold, color: tone))
             let spacer = NSView()
             spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
             head.addArrangedSubview(spacer)

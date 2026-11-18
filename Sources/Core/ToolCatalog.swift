@@ -61,8 +61,8 @@ public enum ToolCatalog {
                  "Screenshot the user's screen (private apps and this overlay are hidden) plus on-screen text and controls. Returns snapshot_id for target.xy.",
                  [:], required: []),
             tool("end_guide",
-                 "End the guide session: hides the overlay and turns off the 'seeing your screen' indicator.",
-                 ["summary": str("Optional: what got done, shown to the user for 3 s.")], required: []),
+                 "End the guide session when the user has finished (or wants to stop): shows 'All done' with your summary for 3 s, then hides the overlay and turns off the 'seeing your screen' indicator.",
+                 ["summary": str("What got done, in a few words (e.g. \"Your Jam is live\"). Shown under All done.")], required: []),
         ]
         if includeSpike {
             tools.append(tool("spike_block", "Transport spike only: block for `seconds`, logging when the client gives up.",

@@ -69,7 +69,7 @@ final class Tools {
         case "end_guide":
             guard let g = guide else { return StepResult(payload: ["status": "ended", "detail": "no session was open"]) }
             let summary = (args["summary"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
-            endGuide(message: summary.map { "✓ " + $0 })
+            endGuide(message: "✓ " + (summary ?? "All done"), finished: true)
             return StepResult(payload: ["status": "ended", "session_id": g.id])
 
         case "guide_step":
@@ -160,11 +160,11 @@ final class Tools {
     }
 
     /// Ends the guide session from any path: end_guide, the card's End guide, DELETE, idle, orphan.
-    func endGuide(message: String?) {
+    func endGuide(message: String?, finished: Bool = false) {
         guard guide != nil else { return }
         guide = nil
         lastSnapshot = nil
-        runner.endSession(message: message)
+        runner.endSession(message: message, completed: finished)
         onChange?()
     }
 

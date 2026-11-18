@@ -153,13 +153,13 @@ final class StepRunner {
     }
 
     /// The guide session is over (end_guide, End guide, DELETE, idle or pending orphan).
-    func endSession(message: String?) {
+    func endSession(message: String?, completed: Bool = false) {
         if let c = current { fire(c, .sessionEnd) }
         current = nil
         finished.removeAll()
         sessionClock = nil
         stopWatching()
-        overlay.ended(message)
+        overlay.ended(message, finished: completed)
     }
 
     private func stopWatching() {
@@ -175,7 +175,7 @@ final class StepRunner {
         RunLog.event("step_end", ["step": step.id, "status": step.machine.outcome?.status ?? "", "reason": step.machine.outcome?.userReason ?? "",
                                   "wrong_clicks": step.wrongClicks, "s": Int(Date().timeIntervalSince(step.clock.started))])
         switch step.machine.state {
-        case .done: overlay.done()
+        case .done: overlay.stepComplete()
         case .ended:
             if e == .clientCancel { overlay.ended("Your AI stopped listening — guide paused") }
         case .skipped: overlay.waitingForAgent("Skipped. Your AI is picking the next step.")
