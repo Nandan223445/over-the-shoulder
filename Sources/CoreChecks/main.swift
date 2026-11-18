@@ -135,5 +135,7 @@ do {
     check(!Staleness.isStale(created: Date().addingTimeInterval(-29)) && Staleness.isStale(created: Date().addingTimeInterval(-31)), "30 s staleness")
 }
 
+logicChecks()
+
 print(failures == 0 ? "CoreChecks: all passed" : "CoreChecks: \(failures) failed")
 if failures > 0 { fatalError("CoreChecks failed") }

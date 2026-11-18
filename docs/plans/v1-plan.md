@@ -331,7 +331,7 @@ After v1: the loop works in any app from Claude Code, with verified steps and si
   - Surfaced by: unverified #3, T-SELF
   - Files: `Sources/App/Capture.swift`, `Sources/App/TextFinder.swift`
   - Verify: a printed box over the label; our card's text is not found
-- [ ] **T4 (P1, human ~4h / CC ~15min)** — tests — the CoreChecks runner.
+- [x] **T4 (P1, human ~4h / CC ~15min)** — tests — the CoreChecks runner.
   - Surfaced by: T0
   - Files: `Sources/CoreChecks/main.swift`
   - Verify: `swift run CoreChecks` exits 0 and fails on a planted bad check
@@ -588,7 +588,7 @@ Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T1
   - Covers: SCStream + window-level filter (EO7), Vision "Start a Jam", the Spotify devices-icon hit rate over 10 tries via `look()` (O3), CPU measurement.
   - Files: `Sources/App/Capture.swift`, `Sources/App/TextFinder.swift`
   - Verify: printed boxes; hit rate ≥ 8/10 to pass, otherwise rethink before T4
-- [ ] **T4 (P1, human ~4h / CC ~15min)** — CoreChecks runner + Core logic tables (matcher, coordinates, privacy patterns, timers EO11).
+- [x] **T4 (P1, human ~4h / CC ~15min)** — CoreChecks runner + Core logic tables (matcher, coordinates, privacy patterns, timers EO11).
   - Files: `Sources/CoreChecks/main.swift`, `Sources/Core/*`
   - Verify: `swift run CoreChecks` exits 0 and fails on a planted bad case
 - [ ] **T5 (P1, human ~1d / CC ~30min)** — port the overlay + AX + click tracking. Add separate targets `GuideDemo` and `PrivateStub` (EO1).
@@ -671,3 +671,4 @@ NO UNRESOLVED DECISIONS
   - Vision found "Start a Jam" in Spotify's Connect panel (conf 1.0). Spotify's AX tree still exposes only the menu bar, which confirms OCR + xy are needed.
   - **O3 hit rate: 10/10.** `claude -p --model sonnet` located the text-less devices icon from `look()` each time, centered on the icon (≈ $0.04 per try). Two test-design lessons: the target app must cover the terminal, or chat text on screen can leak answers (the agent correctly refused to trust it); and gate each try on the frontmost app.
   - **Moved to T6:** the 4 fps `SCStream` watcher, its `updateContentFilter` on window changes, and its CPU measurement. That is where the stream is consumed; `look()` doesn't need it.
+- **T4 result (2026-11-18):** PASS. Core now holds the matcher (ported rules), the step machine as a data table with `UserAction` as the single source for card buttons, postconditions (parse with field paths + evaluate over fakeable facts), `StepSpec` validation (`capture` → `not_in_v1`), the redactor, and the session/step clocks. CoreChecks covers every table transition, terminal absorption, both race orders, all 10 postconditions, arg errors, 9 secret shapes vs. 6 plain strings, and timer order. A planted table bug (card Done → showing) made the run fail, as required.
