@@ -312,7 +312,10 @@ final class StepRunner {
         if let front { f.frontmost = (front.localizedName ?? "", front.bundleIdentifier ?? "") }
         f.running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
             .map { ($0.localizedName ?? "", $0.bundleIdentifier ?? "") }
-        f.screenChanged = frames.lastChange > step.clock.started.addingTimeInterval(0.5)
+        // Only a change that follows the user's own click or key press counts: apps animate on their
+        // own (Spotify's lyrics preview), and a guide must never say "done" before the user acted.
+        let input = clicks.lastInput
+        f.screenChanged = input > step.clock.started && frames.lastChange > input
         f.since = step.clock.started
         if let pid = front?.processIdentifier, AXIsProcessTrusted() {
             if case .axValue = p { f.axValues = await eyes { AX.values(pid: pid) } }
@@ -366,13 +369,14 @@ final class StepRunner {
         Task { @MainActor in
             let hit = await self.eyes { AX.element(at: p) }
             var name: String?? = nil  // .some(nil) = count it, unnamed
-            if let h = hit, AX.interactive.contains(h.role) {
+            if let h = hit, AX.interactive.contains(h.role) || h.role == "dockitem" {
                 let l = Matcher.norm(h.label)
                 if l == want || allow.contains(l) || (step.target.map { $0.rect.intersects(h.rect) } ?? false) { return skip("target_or_allowed") }
                 name = .some(h.label.isEmpty ? nil : h.label)
             } else if let pid {
                 // Apps that hide their controls from accessibility (Spotify): count only on a screen change.
-                let n = await self.eyes { AX.controls(pid: pid, limit: 5, budget: 0.2).count }
+                // Menu bars always have items, so only controls inside the app's windows count here.
+                let n = await self.eyes { AX.controls(pid: pid, limit: 5, budget: 0.2, menuBar: false).count }
                 if n < 3 { name = .some(nil) }
             }
             guard let label = name else { return skip("not_a_control:\(hit?.role ?? "none")") }

@@ -79,6 +79,16 @@ r = await tool('guide_step', step({ stall_s: 3 }));
 ok(r.status === 'stuck' && r.user_reason === 'stalled', `idle → stuck(stalled) (got ${r.status}/${r.user_reason})`);
 ok((Date.now() - t0) < 8000, `stall noticed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
+// 3b. screen_changed only counts after the user's own click (apps animate by themselves).
+demo(); await sleep(1500);
+run = tool('guide_step', { say: 'Click Print', target: { ax_label: 'Print' }, done_when: { kind: 'screen_changed' }, stall_s: 60 });
+await sleep(4000);
+const st = await tool('demo_state');
+ok(st.state === 'showing', `screen_changed not satisfied without a click (state ${st.state})`);
+await click('Print');
+r = await run;
+ok(r.status === 'done', `screen_changed → done after the click (got ${r.status})`);
+
 // 4. Not found: candidates come back so the agent can re-plan.
 r = await tool('guide_step', { say: 'Click Frobnicate', target: { ax_label: 'Frobnicate' }, done_when: { kind: 'screen_changed' } });
 ok(r.status === 'target_not_found' && (r.candidates || []).some((c) => c.label === 'Open Anyway'), `missing target → target_not_found + candidates`);

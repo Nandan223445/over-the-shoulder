@@ -123,12 +123,17 @@ final class FrameOutput: NSObject, SCStreamOutput, @unchecked Sendable {
 final class ClickWatcher {
     private var monitor: Any?
     var onMouseUp: ((CGPoint) -> Void)?   // global top-left point
+    private(set) var lastInput = Date.distantPast  // the user's last click or key press
 
     func start() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .keyUp]) { [weak self] e in
+            let isClick = e.type == .leftMouseUp
             let p = Screens.toGlobal(NSEvent.mouseLocation)
-            MainActor.assumeIsolated { self?.onMouseUp?(p) }
+            MainActor.assumeIsolated {
+                self?.lastInput = Date()
+                if isClick { self?.onMouseUp?(p) }
+            }
         }
         if monitor == nil { RunLog.event("click_monitor_unavailable", [:]) }
     }

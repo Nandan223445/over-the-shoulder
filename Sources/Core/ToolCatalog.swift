@@ -71,6 +71,8 @@ public enum ToolCatalog {
         if includeDemo {
             tools.append(tool("demo_click", "Test fixture only (--demo): post a real mouse click at global screen points.",
                               ["x": num("Global x in points."), "y": num("Global y in points.")], required: ["x", "y"]))
+            tools.append(tool("demo_state", "Test fixture only (--demo): the active step and where the pointer is (global points).",
+                              [:], required: []))
         }
         return tools
     }

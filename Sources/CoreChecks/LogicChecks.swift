@@ -145,6 +145,9 @@ final class FakeFiles: FileProbe {
     check(path(good.merging(["capture": ["kind": "secret"]]) { $1 }) == "capture", "capture is not in v1")
     check(path(good.merging(["allow": "Cancel"]) { $1 }) == "allow", "allow must be a list")
     check(path(["say": "x"]) == "done_when", "done_when required")
+    if case .failure(let e) = StepSpec.parse(["instruction": "x", "done_when": ["kind": "screen_changed"]]) {
+        check(e.path == "instruction" && e.message.contains("did you mean \"say\""), "unknown field named with a hint")
+    } else { check(false, "unknown field rejected") }
 }
 
 @MainActor func privacyChecks() {

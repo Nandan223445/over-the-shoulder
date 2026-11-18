@@ -40,9 +40,14 @@ final class Tools {
         runner.sessionClock?.lastActivity = t0
         let r = await dispatch(name, args, session: session, token: token)
         runner.sessionClock?.lastActivity = Date()
-        RunLog.event("tool_call", ["tool": name, "ms": Int(Date().timeIntervalSince(t0) * 1000), "error": r.isError,
-                                   "status": r.payload["status"] as? String ?? r.payload["error"] as? String ?? "",
-                                   "cancelled": token.cancelReason ?? ""])
+        var fields: [String: Any] = ["tool": name, "ms": Int(Date().timeIntervalSince(t0) * 1000), "error": r.isError,
+                                     "status": r.payload["status"] as? String ?? r.payload["error"] as? String ?? "",
+                                     "cancelled": token.cancelReason ?? ""]
+        if r.payload["error"] as? String == "invalid_args" {  // names only, never values
+            fields["field"] = r.payload["field"] as? String ?? ""
+            fields["arg_keys"] = args.keys.sorted().joined(separator: ",")
+        }
+        RunLog.event("tool_call", fields)
         return (r.payload, r.isError, r.jpeg)
     }
 
@@ -105,6 +110,17 @@ final class Tools {
             }
             DemoInput.click(CGPoint(x: x, y: y))
             return StepResult(payload: ["clicked": [x, y]])
+
+        case "demo_state":  // --demo only: lets a scripted "user" follow the pointer like a person would
+            guard demo else { return err(["error": "unknown_tool"]) }
+            var p: [String: Any] = ["session": guide != nil]
+            if let c = runner.current {
+                p["step_id"] = c.id
+                p["state"] = c.machine.state.rawValue
+                p["say"] = c.spec.say
+                if let t = c.target { p["target"] = ["x": t.rect.midX, "y": t.rect.midY, "w": t.rect.width, "h": t.rect.height, "label": t.label, "source": t.source] }
+            }
+            return StepResult(payload: p)
 
         default:
             return err(["error": "unknown_tool"])

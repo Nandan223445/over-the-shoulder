@@ -93,11 +93,12 @@ enum AX {
     }
 
     /// Labeled interactive controls of an app's windows, breadth-first, within a time budget.
-    static func controls(pid: pid_t, limit: Int = 150, budget: TimeInterval = 0.8, roles: Set<String> = interactive) -> [AXItem] {
+    static func controls(pid: pid_t, limit: Int = 150, budget: TimeInterval = 0.8, roles: Set<String> = interactive,
+                         menuBar: Bool = true) -> [AXItem] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1.0)
         var queue = (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        if let menu = attr(app, kAXMenuBarAttribute), CFGetTypeID(menu) == AXUIElementGetTypeID() { queue.append(menu as! AXUIElement) }
+        if menuBar, let menu = attr(app, kAXMenuBarAttribute), CFGetTypeID(menu) == AXUIElementGetTypeID() { queue.append(menu as! AXUIElement) }
         var out: [AXItem] = []
         var head = 0
         let deadline = Date().addingTimeInterval(budget)

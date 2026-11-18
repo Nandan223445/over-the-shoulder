@@ -30,7 +30,14 @@ public struct StepSpec: Sendable, Equatable {
     public static let defaultStall: Double = 20
     public static let defaultTimeout: Double = 600
 
+    static let known: Set<String> = ["say", "why", "target", "done_when", "allow", "stall_s", "timeout_s", "capture"]
+
     public static func parse(_ a: [String: Any]) -> Result<StepSpec, ArgError> {
+        if let extra = a.keys.sorted().first(where: { !known.contains($0) }) {
+            let hint = ["instruction": "say", "text": "say", "message": "say", "check": "done_when", "postcondition": "done_when",
+                        "done": "done_when", "timeout": "timeout_s", "stall": "stall_s"][extra].map { " — did you mean \"\($0)\"?" } ?? ""
+            return .failure(ArgError(extra, "unknown field\(hint) Fields: say, why, target, done_when, allow, stall_s, timeout_s"))
+        }
         guard let say = (a["say"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !say.isEmpty else {
             return .failure(ArgError("say", "required: one short instruction for the user"))
         }
