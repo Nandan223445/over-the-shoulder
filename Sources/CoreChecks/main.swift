@@ -33,5 +33,89 @@ do {
     check(false, "TokenStore threw \(error)")
 }
 
+
+// HTTPParser (EO8)
+func raw(_ s: String) -> Data { Data(s.replacingOccurrences(of: "\n", with: "\r\n").utf8) }
+func status(_ r: ParseResult) -> Int? { if case .reject(let s, _) = r { return s }; return nil }
+do {
+    let ok = raw("POST /mcp HTTP/1.1\nHost: 127.0.0.1:47823\nContent-Length: 2\n\n{}")
+    if case .request(let r, let n) = HTTPParser.parse(ok) {
+        check(r.method == "POST" && r.body == Data("{}".utf8) && n == ok.count, "parses a POST with body")
+    } else { check(false, "parses a POST with body") }
+    if case .incomplete = HTTPParser.parse(ok.prefix(ok.count - 1)) {} else { check(false, "partial body is incomplete") }
+    if case .incomplete = HTTPParser.parse(raw("POST /mcp HTTP/1.1\nHost: x")) {} else { check(false, "partial headers are incomplete") }
+    if case .request(_, let n) = HTTPParser.parse(ok + ok) { check(n == ok.count, "stops at Content-Length (pipelined bytes left)") }
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nHost: h\n\n"))) == 411, "POST without Content-Length → 411")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nTransfer-Encoding: chunked\n\n"))) == 411, "chunked → 411")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nContent-Length: 1048577\n\n"))) == 413, "body over 1 MB → 413")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nExpect: 100-continue\nContent-Length: 2\n\n"))) == 417, "Expect → 417")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nContent-Length: 2\nContent-Length: 3\n\n{}"))) == 400, "duplicate Content-Length → 400")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nContent-Length: -1\n\n"))) == 400, "negative Content-Length → 400")
+    check(status(HTTPParser.parse(raw("GARBAGE\n\n"))) == 400, "bad request line → 400")
+    check(status(HTTPParser.parse(Data(repeating: 65, count: HTTPParser.maxHeaderBytes + 1))) == 431, "huge headers → 431")
+}
+
+// HTTPGuard: path, Host, Origin, token, method
+do {
+    let g = HTTPGuard(port: 47823, token: "secret")
+    func req(_ m: String = "POST", _ path: String = "/mcp", _ h: [String: String] = [:]) -> HTTPRequest {
+        HTTPRequest(method: m, target: path, headers: ["Host": "127.0.0.1:47823", "Authorization": "Bearer secret"].merging(h) { $1 })
+    }
+    check(g.check(req()) == nil, "good request passes")
+    check(g.check(req("POST", "/mcp", ["Host": "localhost:47823"])) == nil, "localhost Host passes")
+    check(g.check(req("DELETE")) == nil, "DELETE passes")
+    check(g.check(req("POST", "/other"))?.status == 404, "other path → 404")
+    check(g.check(req("POST", "/mcp", ["Host": "evil.com:47823"]))?.status == 403, "foreign Host → 403 (DNS rebinding)")
+    check(g.check(req("POST", "/mcp", ["Origin": "https://evil.com"]))?.status == 403, "Origin → 403")
+    check(g.check(req("POST", "/mcp", ["Origin": "null"]))?.status == 403, "Origin null → 403")
+    check(g.check(req("POST", "/mcp", ["Authorization": "Bearer nope"]))?.status == 401, "wrong token → 401")
+    check(g.check(req("POST", "/mcp", ["Authorization": "Bearer secretX"]))?.status == 401, "token prefix match → 401")
+    check(g.check(HTTPRequest(method: "POST", target: "/mcp", headers: ["Host": "127.0.0.1:47823"]))?.status == 401, "no token → 401")
+    check(g.check(req("GET"))?.status == 405, "GET → 405")
+}
+
+// MCPCore: initialize, session, notifications, tools
+do {
+    let core = MCPCore(tools: ToolCatalog.definitions(), name: "t", version: "0", instructions: "i")
+    func post(_ body: String, sid: String? = nil) -> MCPAction {
+        var h = ["Content-Type": "application/json"]
+        if let sid { h["Mcp-Session-Id"] = sid }
+        return core.handle(HTTPRequest(method: "POST", target: "/mcp", headers: h, body: Data(body.utf8)))
+    }
+    func resp(_ a: MCPAction) -> HTTPResponse? { if case .respond(let r) = a { return r }; return nil }
+    func json(_ r: HTTPResponse?) -> [String: Any] { (try? JSONSerialization.jsonObject(with: r?.body ?? Data())) as? [String: Any] ?? [:] }
+
+    let initR = resp(post(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#))
+    let sid = initR?.headers.first { $0.0 == "Mcp-Session-Id" }?.1
+    check(sid != nil, "initialize returns Mcp-Session-Id")
+    check((json(initR)["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18", "echoes a supported version")
+    let odd = resp(post(#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#))
+    check((json(odd)["result"] as? [String: Any])?["protocolVersion"] as? String == MCPCore.supportedVersions[0], "unknown version → our latest")
+
+    check(resp(post(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#))?.status == 400, "missing session → 400")
+    check(resp(post(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, sid: "nope"))?.status == 404, "unknown session → 404")
+    let list = json(resp(post(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, sid: sid)))
+    let names = ((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
+    check(names == ["start_guide", "guide_step", "wait", "look", "end_guide"], "lists exactly the 5 tools (got \(names))")
+    check(resp(post(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, sid: sid))?.status == 202, "notification → 202")
+    if case .cancelled(let rid, _, let r) = post(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#, sid: sid) {
+        check(rid == .int(7) && r.status == 202, "cancel carries request id, 202")
+    } else { check(false, "notifications/cancelled → .cancelled") }
+    if case .callTool(let id, let name, let args, _) = post(#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"start_guide","arguments":{"goal":"x"}}}"#, sid: sid) {
+        check(id == .string("a") && name == "start_guide" && args["goal"] as? String == "x", "tools/call dispatches")
+    } else { check(false, "tools/call dispatches") }
+    let unknown = json(resp(post(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rm_rf"}}"#, sid: sid)))
+    check((unknown["error"] as? [String: Any])?["code"] as? Int == -32602, "unknown tool → -32602")
+    check(resp(post(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look","arguments":[1]}}"#, sid: sid)) != nil, "non-object arguments rejected")
+    check(resp(post(#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#, sid: sid))?.status == 400, "batch → 400")
+    check(resp(post("{not json", sid: sid))?.status == 400, "parse error → 400")
+    check(resp(post(#"{"jsonrpc":"2.0","id":6,"method":"nope"}"#, sid: sid)).map { json($0)["error"] != nil } == true, "unknown method → error")
+    let wrongType = core.handle(HTTPRequest(method: "POST", target: "/mcp", headers: ["Content-Type": "text/plain", "Mcp-Session-Id": sid ?? ""], body: Data("{}".utf8)))
+    check(resp(wrongType)?.status == 415, "non-JSON content type → 415")
+    if case .sessionEnded = core.handle(HTTPRequest(method: "DELETE", target: "/mcp", headers: ["Mcp-Session-Id": sid ?? ""])) {} else { check(false, "DELETE ends session") }
+    check(resp(post(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#, sid: sid))?.status == 404, "deleted session → 404")
+    check(ToolCatalog.definitions(includeSpike: true).count == 6, "spike tool only when asked")
+}
+
 print(failures == 0 ? "CoreChecks: all passed" : "CoreChecks: \(failures) failed")
 if failures > 0 { fatalError("CoreChecks failed") }

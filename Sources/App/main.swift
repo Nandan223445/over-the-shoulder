@@ -4,12 +4,22 @@ import AppKit
 import ApplicationServices
 import Core
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
+    var server: MCPServer?
+    let tools = Tools()
 
     func applicationDidFinishLaunching(_ n: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "◎"
+        if !CommandLine.arguments.contains("--status"), let token = try? TokenStore.standard.load() {
+            let s = MCPServer(token: token, tools: tools, includeSpike: CommandLine.arguments.contains("--spike"))
+            s.onStateChange = { [weak self] in self?.refresh(); self?.writeStatus() }
+            tools.onChange = { [weak self] in self?.refresh() }
+            server = s
+            s.start()
+        }
         refresh()
         writeStatus()
         if CommandLine.arguments.contains("--status") { exit(0) }
@@ -17,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func statusLine() -> String {
-        "screenRecording=\(CGPreflightScreenCaptureAccess()) accessibility=\(AXIsProcessTrusted()) token=\(tokenOK())"
+        "screenRecording=\(CGPreflightScreenCaptureAccess()) accessibility=\(AXIsProcessTrusted()) token=\(tokenOK()) mcp=\(server?.state ?? "off") guide=\(tools.guide == nil ? "idle" : "active")"
     }
 
     // Launched via `open`, stdout is lost; the status goes to a file the build scripts read.
@@ -28,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func refresh() {
+        item.button?.title = tools.guide == nil ? "◎" : "◉"  // filled while a guide session can see the screen
         let menu = NSMenu()
         menu.addItem(withTitle: "over-the-shoulder \(OTS.version)", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: statusLine(), action: nil, keyEquivalent: "")
@@ -51,6 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.run()

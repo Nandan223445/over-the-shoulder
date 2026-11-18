@@ -319,7 +319,7 @@ After v1: the loop works in any app from Claude Code, with verified steps and si
   - Surfaced by: Section 9 / premise unverified #1
   - Files: `scripts/make-identity.sh`, `scripts/build-app.sh`, `Package.swift`, `Sources/App/main.swift`
   - Verify: after a rebuild, `CGPreflightScreenCaptureAccess()` is true with no re-prompt
-- [ ] **T2 (P1, human ~1d / CC ~30min)** — transport — Spike 2: the minimal Streamable-HTTP MCP server and token; `claude mcp add` connects; measure the max blocking duration **and what Esc sends** (`notifications/cancelled` vs. a closed connection).
+- [x] **T2 (P1, human ~1d / CC ~30min)** — transport — Spike 2: the minimal Streamable-HTTP MCP server and token; `claude mcp add` connects; measure the max blocking duration **and what Esc sends** (`notifications/cancelled` vs. a closed connection).
   - **Decision rule (O10):** if the client tolerates ≥600 s, set the deadline just under its limit and keep `wait` only as a backstop. Otherwise keep the 25 s `pending`.
   - A closed connection on an in-flight POST counts as a cancel.
   - Surfaced by: A2
@@ -580,7 +580,7 @@ Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T1
   - Covers: identity script, hello menu-bar app, Screen Recording + Accessibility + Keychain persisting across a rebuild, `swiftLanguageModes [.v5]` for App. Fail branch: Xcode (CEO D7).
   - Files: `Package.swift`, `scripts/make-identity.sh`, `scripts/build-app.sh`, `Sources/App/main.swift`
   - Verify: rebuild twice, no re-prompts; `CGPreflightScreenCaptureAccess()` stays true
-- [ ] **T2 (P1, human ~1.5d / CC ~45min)** — transport spike + server (gate).
+- [x] **T2 (P1, human ~1.5d / CC ~45min)** — transport spike + server (gate).
   - Covers: HTTPGuard (EO8), the MCP subset (E-N1), token + Origin/Host (EO10), fixed port (EO3), `start_guide`/`end_guide`/`look`, and measuring the client's max block and Esc semantics (EO4/O10).
   - Files: `Sources/Core/HTTPGuard.swift`, `Sources/Core/JSONRPC.swift`, `Sources/App/MCPServer.swift`, `Sources/App/Tools.swift`
   - Verify: `claude mcp add …` lists 5 tools; e2e 401/403/411/413/417/405/202
@@ -660,3 +660,8 @@ NO UNRESOLVED DECISIONS
 
 - **T1 (2026-11-17):** a Keychain item made by a self-signed app gets partition `cdhash:<build hash>`, so every rebuild loses access (checked with `security dump-keychain -a`). Fixing that needs an Apple Team ID. The token moves to `~/Library/Application Support/OverTheShoulder/token` (0600, dir 0700, replaced if loose or malformed): `Sources/Core/TokenStore.swift`, covered by CoreChecks. No security loss: Claude Code already keeps the same token in plain text in `~/.claude.json` (row O6).
 - **T1 result:** PASS. After a rebuild that changed the cdhash (6de370… → e467f0…), Screen Recording, Accessibility and the token all persisted with no re-prompt. The signing key needs a one-time "Always Allow" with the Mac login password (the first codesign from a new context hit errSecInternalComponent). The Xcode fail branch is not needed.
+- **T2 result (2026-11-18):** PASS. Claude Code (`claude mcp add --transport http -s user … --header "Authorization: Bearer …"`) connects; JSON-only responses work; it probes `GET /mcp` once (gets 405) and carries on.
+  - **Max block:** Claude Code drops a tool call at **60.0 s** ("The operation timed out"; the app saw the connection close). Per O10 the client tolerates < 600 s, so the **25 s `pending` deadline stays**, with `wait` re-polls.
+  - **Esc:** sends `notifications/cancelled` with the request id (seen at 32.5 s into a call). The connection-close path also cancels. Both end the step only (EO4).
+  - `scripts/e2e-transport.sh` covers 401/403/404/405/411/413/417/202, sessions, DELETE and close-as-cancel; 20/20 pass. The token never appears in run.jsonl.
+  - `spike_block` stays behind the `--spike` launch flag (not listed otherwise) for re-measuring other clients (Codex, Cursor) in round 2.
