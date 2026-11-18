@@ -24,7 +24,7 @@ A single Swift menu-bar app, `OverTheShoulder.app`, signed with a stable local i
 - the eyes: accessibility → Vision text recognition → agent coordinates from a `look()` snapshot, all through a ScreenCaptureKit filter that excludes our own windows and the built-in private apps;
 - a watcher: postconditions, wrong-click, stall and timeout.
 
-Tools: `start_guide`, `guide_step`, `wait`, `look`, `point`, `say`, `end_guide`.
+Tools: `start_guide`, `guide_step`, `wait`, `look`, `end_guide` (5; `point`/`say` are folded into `guide_step` per eng D2).
 
 Results back to the agent: status, `verified`, `user_reason`, candidates, an app path (from `app_installed`), and a screenshot when stuck or wrong.
 
@@ -422,17 +422,236 @@ REALITY: numbers pass all tagged chosen or estimated docs/plans/v1-plan.md:44
 REALITY: deferred-asks pass no linked issue docs/plans/v1-plan.md:45
 REALITY: pr-count pass default one PR per wave docs/plans/v1-plan.md:46
 
+---
+# Eng review (2026-11-18)
+
+## Scope Challenge
+**Complexity:** about 20 proposed files [estimated] and more than 2 new services (MCPServer, SessionManager, Eyes, Watcher), so the gate tripped.
+- **Structure (D1):** "Keep the split (recommended)". Targets: `Core` (pure logic), `App` (AppKit/AX/SCK/Network) and `CoreChecks` (test runner).
+- **Feature change (D2):** "Drop them, 5 tools (recommended)". The `point` and `say` tools are removed; a `guide_step` with no `target` is a say-only step, completed by the card's Done.
+
+**Scope record:** feature answers D2; structure A (D1); accepted scope: the v1 plan minus `point`/`say`; pending remedies: none. Scope Challenge result: scope reduced per recommendation.
+
+**Search check:** search unavailable through Aside. In-distribution knowledge:
+- [Layer 1] Network.framework `NWListener` for loopback HTTP.
+- [Layer 1] `SCScreenshotManager.captureImage` (macOS 14+) for single filtered captures.
+- [Layer 1] `VNRecognizeTextRequest` (`.fast` for re-reads, `.accurate` at resolve time).
+- [Layer 2] The MCP Streamable HTTP spec allows `application/json` responses without SSE.
+
+**Reality rows (eng):**
+- **premise-table:** the CEO table is carried. New premises:
+
+  | Claim | Receipt | Status |
+  |---|---|---|
+  | Node v26.8.2 is available for the e2e client | `node -v` | verified |
+  | openssl is present for the identity script | `/usr/bin/openssl` | verified |
+  | `security add-trusted-cert` for codeSign may need a GUI auth prompt | — | **unverified** (T1) |
+
+  unverified=4 in total
+- **already-done:** no remote; HEAD `c5b6d6e` has only docs.
+- **surface-check:** `claude mcp add -t http … -H` was verified via `--help`. `security`, `codesign` and `xattr` are standard macOS tools; their exact flags are checked in T1.
+- **binding-decisions:** the CEO decision log (SCOPE_REDUCTION) plus D1–D8 (CEO) and D1–D2 (eng). Nothing is overruled.
+- **numbers:** carried from CEO; the tool count changes 7 → 5.
+- **deferred-asks:** pass, no issue.
+- **pr-count:** one PR.
+
+## Section 1 — Architecture
+**Design twice:**
+- **Shape A (chosen):** 5 tools. `guide_step` owns resolving, showing, watching and the result.
+- **Shape B:** one `guide({action})` tool with an action switch.
+
+A hides the same policy behind typed, self-describing tools; B is a shallow switch (red flag 1) and gives the agent worse schema hints. **Pick A.**
+
+**Red flags:**
+- **6 (two ways):** fixed by D2.
+- **8 (hand-synced list):** the `done_when` kinds appear in the tool schema, the evaluator and the README. **Fix (necessary implementation, no question):** one `enum Postcondition: CaseIterable` in Core; the JSON schema is generated from it. There's no README staleness gate (EO9).
+- **2 (leakage):** JSON-RPC types must stop at `MCPServer`; tools receive Core domain structs.
+- **5 (split ownership):** step state is owned only by `StepRunner` (MainActor); the Watcher posts events and never mutates state.
+- None found: 3, 4, 7.
+
+**Findings:**
+- `[INFORMATIONAL] (confidence: 8/10) docs/plans/v1-plan.md "A2 hand-rolls the minimal Streamable HTTP subset"` — the subset must also answer:
+  - `initialize` with protocol-version negotiation and an `Mcp-Session-Id` header
+  - `notifications/*` → 202 with an empty body
+  - `GET /mcp` → 405 (no SSE)
+  - `DELETE /mcp` → end the session
+  - a `Content-Length` body cap (1 MB → 413)
+
+  This is necessary implementation of the approved transport; added to T2.
+- `[INFORMATIONAL] (confidence: 8/10) threading` — AppKit and the overlay run on main; AX, Vision and SCK run on one serial `eyesQueue` (pattern from guide-overlay `Tracker.axq`); results hop to `@MainActor StepRunner`. The HTTP handlers `await` StepRunner. Recorded in T6.
+- `[INFORMATIONAL] (confidence: 6/10) T1 identity script` — trusting a self-signed cert for code signing may raise a macOS password dialog. Medium confidence; T1 documents it as a one-time user step.
+
+**Dispositions:** all three are necessary work under approved scope (T2, T6, T1). Nothing pending.
+
+## Section 2 — Code quality
+- **Shared code:** redaction patterns and the private bundle list are used by Capture (screenshots) and by text results. Defined once in `Core/Privacy.swift`, with both callers proposed. Net: about 40 lines saved and one source of truth.
+- **Error handling:** the Section 2 (CEO) map has no catch-alls. Each tool returns typed `ToolError {code, message, hint}`.
+- **Complexity:** the StepRunner transition table must be data (`[State: [Event: State]]`) with one apply function, so there are no 5+ branch methods.
+- **Diagrams:** the plan's ASCII architecture and state diagrams match D2 after removing point/say from the tool list (updated above).
+
+**Findings:**
+- `[INFORMATIONAL] (confidence: 7/10) Section 11 "5 card buttons"` — the card should render from the same `UserAction` enum that the result statuses map from, so buttons and statuses can't drift (red flag 8). Necessary implementation; added to T6.
+
+**Dispositions:** applied as necessary work. Nothing pending.
+
+## Section 3 — Tests
+**Framework:** none detected (new repo). Swift Testing and XCTest are unusable under CLT (verified). The approved runner is CoreChecks (CEO T4).
+
+```
+CODE PATHS (proposed)                                   USER FLOWS
+[+] Core/Matcher                                        [+] Install demo (Claude Code)
+  ├── [GAP→unit] exact > contains, tie → ambiguous         ├── [GAP→manual T10] download→mount→drag→Open Anyway→running
+  └── [GAP→unit] empty label / unicode / 80-char cap       └── [GAP→E2E] same flow on GuideDemo fixtures
+[+] Core/StepMachine                                    [+] Spotify Jam
+  ├── [GAP→unit] every transition in the table             └── [GAP→manual T10 + T3 hit-rate]
+  ├── [GAP→unit] terminal is absorbing                   [+] Wrong click
+  └── [GAP→unit] Done vs postcondition race, both orders    ├── [GAP→E2E] interactive non-target click → "That wasn't it"
+[+] Core/Coordinates                                       └── [GAP→E2E] window-focus click → NOT wrong
+  ├── [GAP→unit] crop+scale+display mapping             [+] Stuck
+  └── [GAP→unit] stale snapshot rejected                   ├── [GAP→E2E] stall_s=2 → stuck(stalled) + screenshot
+[+] Core/Postconditions                                    └── [GAP→E2E] I can't find it → stuck(cant_find)
+  ├── [GAP→unit] each kind over fake world state         [+] Session end
+  └── [GAP→unit] download ignores .crdownload/.download    ├── [GAP→E2E] Esc/cancel → overlay hidden in ≤10 s
+[+] Core/Privacy                                           └── [GAP→E2E] 120 s idle (shortened in test) → ended
+  ├── [GAP→unit] redaction patterns + non-matches        [+] Errors the agent sees
+  └── [GAP→unit] private bundle list membership             ├── [GAP→E2E] no token 401 / bad Origin 403 / 413
+[+] Core/HTTPGuard (Origin/Host/size)                      └── [GAP→E2E] step_active, target_not_found+candidates
+  └── [GAP→unit] allow/deny table
+[+] Core/JSONRPC
+  └── [GAP→unit] parse error, unknown method, notifications → 202
+[+] App/MCPServer, Capture, TextFinder, Watcher
+  ├── [GAP→E2E]  T-SELF: card text never matches text_visible
+  └── [GAP→E2E]  private window excluded (GuideDemo window with a private-list bundle id stub)
+
+COVERAGE (planned): 0/30 paths tested today (new repo). The plan proposes 30.
+QUALITY target: unit ★★★ for Core; E2E ★★ for flows; 2 manual acceptance runs.
+```
+
+Every proposed test protects an approved behavior; none needs a production seam beyond the Core/App split (D1).
+
+**Regression rule:** a new repo, so no existing behavior is at risk. The behavior ported from guide-overlay (matcher, hung-app timeouts, wrong-click recovery) keeps its old test cases, translated into CoreChecks/E2E rows. This is required proof of approved reuse, so no question.
+
+**Test Plan Artifact:** written to `~/.gstack/projects/over-the-shoulder/` (path in the report).
+
+**Findings:** `[INFORMATIONAL] (confidence: 8/10)` — the E2E needs a way to drive clicks without a human. Port guide-overlay's `_press`/`_click` demo-mode commands as **test-only HTTP routes** enabled only by the `--demo` launch flag and never in a normal launch. Required to make the approved E2E possible, so no question. CoreChecks asserts the routes 404 without `--demo`.
+
+**Dispositions:** applied as necessary work.
+
+## Section 4 — Performance
+- **Watch loop:** at most 4 Hz. Each tick: one SCK capture of the target window (≤ about 2 MP), downscaled 1/8 for the diff (about 30 KB), plus AX reads with a 0.25 s timeout. Vision `.fast` only on a ±200 pt crop when a `text_visible`/text-target re-check is due. Scale: one session, one step; no N+1 analogue.
+- **Memory:** bounded. The last 2 diff frames plus one ≤1280 px JPEG snapshot per session; the snapshot is discarded after 30 s (staleness rule).
+- **Blocking:** every AX call has a timeout; Vision is canceled after 500 ms; HTTP requests are capped at the 25 s deadline.
+- `[INFORMATIONAL] (confidence: 6/10)` — at 4 Hz, SCK captures may cost ~5–10% CPU on Intel Macs [estimated]. Target is arm64 only (this Mac). Measure in T3 and log CPU in run.jsonl.
+
+**Dispositions:** measurement added to T3.
+
+## Worktree parallelization
+Sequential implementation, no parallelization opportunity. This is a one-dev, one-PR repo, and the spikes gate everything (EO9).
+
+## Eng decision ledger
+| ID | Decision | State | Answer |
+|---|---|---|---|
+| E-D1 | Structure: Core/App/CoreChecks split | approved | D1 "Keep the split (recommended)" |
+| E-D2 | Drop `point`/`say`; 5 tools | approved | D2 "Drop them, 5 tools (recommended)" |
+| E-N1 | MCP subset details (init, 202, 405, DELETE, 413) | necessary work | approved transport (CEO T2) |
+| E-N2 | Threading model | necessary work | approved T6 |
+| E-N3 | Single enum for postconditions and card actions | necessary work | approved T6 + red flag 8 |
+| E-N4 | Demo-only test routes behind `--demo` | necessary work | approved E2E (CEO Section 6) |
+
+## Eng outside voice (native fallback: Plan subagent, completed within the 5-minute timer)
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| EO1 | High | An in-process GuideDemo breaks the E2E: the global monitor misses our own windows, the SCK app-exclusion hides the demo, a bundle-ID stub is impossible, and `_press` skips the Watcher | Applied (D4): `GuideDemo` is a **separate executable target with its own bundle id**, plus a second fixture app `PrivateStub` whose bundle id is added to the private list only in `--demo` mode. Clicks are real `CGEventPost` events from the e2e; SCK excludes **by window** (our overlay windows), not by app |
+| EO2 | High | Claude Code connects at startup; the app may not be running | **Launch-at-login declined (D3: "No, I'll open it myself").** Mitigation, as necessary work: the tool descriptions, README and app menu say "If the tools are missing, open OverTheShoulder and run /mcp → reconnect". No auto-start |
+| EO3 | Medium | Port fallback silently breaks the saved URL | Applied (D4): the port is fixed (47823, saved in settings). On conflict the menu goes red with "Port busy — change port and re-copy setup line". No silent drift; token rotation also shows "re-copy setup line" |
+| EO4 | Medium | Cancel kills the whole guide | Applied (D4): cancelling or closing an in-flight `guide_step`/`wait` **ends that step only** (`ended_by_client`, overlay hidden). The session ends only through `end_guide`, the user's End guide, DELETE, or the idle timer |
+| EO5 | Medium | Sequencing: the T3 hit-rate needs T2 + `look` | Applied (D4): T1 → T2 → T3 are go/no-go gates. T4–T6 start only after all three pass. `look` is built in T2 |
+| EO6 | Medium | The fixture doesn't exercise .dmg / unsigned arm64 is killed | Applied (D4): `make-gatekeeper-fixture.sh` builds an ad-hoc-signed app → `hdiutil create` .dmg → `xattr -w com.apple.quarantine` → served from a local `python3 -m http.server`, so it arrives as a real download. T10 checks the quarantine |
+| EO7 | Medium | Per-tick `captureImage` is the wrong primitive | Applied (D4): one `SCStream` on the target window, 4 fps and 1/8 scale, for diffs, with `updateContentFilter` on window changes. `captureImage` only for `look()` and stuck screenshots |
+| EO8 | Medium | HTTP parsing scope unstated | Applied (D4): require Content-Length (411 on chunked or missing), cap 1 MB (413), accumulate partial receives, support keep-alive with sequential requests and no pipelining (close on a pipelined second request), reject `Expect: 100-continue` (417). All added to the HTTPGuard unit table |
+| EO9 | Low | Overbuilt process | Applied (D4): lanes and the README gate dropped |
+| EO10 | Low | T7 overlaps T2/T4 | Applied (D4): Origin/Host/token/HTTPGuard move into T2; T7 = redaction + the private filter only |
+| EO11 | Low | Idle timer vs. long steps | Applied (D4): the 120 s idle timer **pauses while a step is active or pending**. The pending-orphan grace grows from 60 s to 180 s. Unit-test the timer order in CoreChecks |
+
+## Implementation Tasks (eng — supersedes the CEO list where they differ)
+Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T10. Effort assumes CC features at ~30x and scaffolding at ~100x.
+
+- [ ] **T1 (P1, human ~4h / CC ~20min)** — signing spike (gate).
+  - Covers: identity script, hello menu-bar app, Screen Recording + Accessibility + Keychain persisting across a rebuild, `swiftLanguageModes [.v5]` for App. Fail branch: Xcode (CEO D7).
+  - Files: `Package.swift`, `scripts/make-identity.sh`, `scripts/build-app.sh`, `Sources/App/main.swift`
+  - Verify: rebuild twice, no re-prompts; `CGPreflightScreenCaptureAccess()` stays true
+- [ ] **T2 (P1, human ~1.5d / CC ~45min)** — transport spike + server (gate).
+  - Covers: HTTPGuard (EO8), the MCP subset (E-N1), token + Origin/Host (EO10), fixed port (EO3), `start_guide`/`end_guide`/`look`, and measuring the client's max block and Esc semantics (EO4/O10).
+  - Files: `Sources/Core/HTTPGuard.swift`, `Sources/Core/JSONRPC.swift`, `Sources/App/MCPServer.swift`, `Sources/App/Tools.swift`
+  - Verify: `claude mcp add …` lists 5 tools; e2e 401/403/411/413/417/405/202
+- [ ] **T3 (P1, human ~4h / CC ~20min)** — eyes spike (gate).
+  - Covers: SCStream + window-level filter (EO7), Vision "Start a Jam", the Spotify devices-icon hit rate over 10 tries via `look()` (O3), CPU measurement.
+  - Files: `Sources/App/Capture.swift`, `Sources/App/TextFinder.swift`
+  - Verify: printed boxes; hit rate ≥ 8/10 to pass, otherwise rethink before T4
+- [ ] **T4 (P1, human ~4h / CC ~15min)** — CoreChecks runner + Core logic tables (matcher, coordinates, privacy patterns, timers EO11).
+  - Files: `Sources/CoreChecks/main.swift`, `Sources/Core/*`
+  - Verify: `swift run CoreChecks` exits 0 and fails on a planted bad case
+- [ ] **T5 (P1, human ~1d / CC ~30min)** — port the overlay + AX + click tracking. Add separate targets `GuideDemo` and `PrivateStub` (EO1).
+  - Files: `Sources/App/Overlay/*`, `Sources/GuideDemo/*`, `Sources/PrivateStub/*`
+  - Verify: `scripts/e2e.mjs` points at the GuideDemo button with real CGEvent clicks
+- [ ] **T6 (P1, human ~2d / CC ~1h)** — StepRunner (data-driven table), `guide_step`/`wait` with pending, postconditions enum (O2, E-N3), wrong-click rule (O4), stall/timeout, step-only cancel (EO4), card actions enum.
+  - Files: `Sources/Core/StepMachine.swift`, `Sources/Core/Postcondition.swift`, `Sources/App/SessionManager.swift`, `Sources/App/Watcher.swift`
+  - Verify: CoreChecks + e2e flows from the test plan
+- [ ] **T7 (P1, human ~4h / CC ~20min)** — redaction in screenshots/text + the private filter, banners included (O7).
+  - Files: `Sources/Core/Privacy.swift`, `Sources/App/Capture.swift`
+  - Verify: the PrivateStub window never appears; key-shaped text is redacted
+- [ ] **T8 (P2, human ~4h / CC ~20min)** — menu bar, "Connect an agent" window (setup line + allow rule + rotate), reconnect help text (EO2).
+  - Files: `Sources/App/MenuBar.swift`, `Sources/App/ConnectWindow.swift`, `README.md`
+  - Verify: manual copy → `claude mcp add` works
+- [ ] **T9 (P2, human ~2h / CC ~10min)** — run.jsonl + `scripts/report.mjs`.
+  - Files: `Sources/App/RunLog.swift`, `scripts/report.mjs`
+  - Verify: the log has no screen text or tokens
+- [ ] **T10 (P1, manual)** — acceptance: the .dmg fixture install (EO6) + Spotify Jam + a wrong click from Claude Code; false wrong-click count is 0.
+  - Files: `scripts/make-gatekeeper-fixture.sh`
+  - Verify: the user runs both demos
+
+## NOT in scope (eng additions)
+- Launch at login: declined by the user (D3). Reconnect help is shown instead.
+
+## Eng decision ledger (continued)
+| ID | Decision | State | Answer |
+|---|---|---|---|
+| E-D3 | No launch-at-login; reconnect help | approved | D3 "No, I'll open it myself" |
+| E-D4 | EO1, EO3–EO11 applied | approved | D4 "Apply all (recommended)" |
+
+Approval readiness: PASS (E-D1, E-D2, E-D3, E-D4, E-N1–E-N4; answers D1–D4 of this review)
+
+REALITY: premise-table finding 4 unverified (signing persistence, OpenClicky bridge, Vision on Spotify, codeSign trust prompt) docs/plans/v1-plan.md:30
+REALITY: already-done pass HEAD c5b6d6e docs only, no remote docs/plans/v1-plan.md:41
+REALITY: surface-check pass claude mcp add -t http -H verified; macOS tools checked in T1 docs/plans/v1-plan.md:42
+REALITY: binding-decisions pass CEO D1-D8 + eng D1-D4 nothing overruled docs/plans/v1-plan.md:43
+REALITY: numbers pass tagged chosen/estimated; tools 7->5; pending grace 60->180 s docs/plans/v1-plan.md:44
+REALITY: deferred-asks pass no linked issue docs/plans/v1-plan.md:45
+REALITY: pr-count pass one PR docs/plans/v1-plan.md:46
+
+## Eng Completion summary
+- **Step 0 Scope Challenge:** scope reduced per recommendation (point/say dropped).
+- **Reality rows:** 7/7 (PLAN_REALITY complete), 4 unverified premises.
+- **Architecture:** 3 issues. **Code quality:** 1. **Test review:** diagram produced, 30 planned paths, 0 tests today (new repo).
+- **Performance:** 1 issue. **NOT in scope:** written. **What already exists:** written (CEO 0B).
+- **TODOS.md updates:** 0 new items proposed (launch-at-login was declined, not deferred).
+- **Failure modes:** 0 critical gaps.
+- **Unresolved decisions:** 0.
+- **Outside voice:** codex unavailable (not installed). Native Plan-subagent fallback completed: 11 findings, all dispositioned.
+- **Parallelization:** sequential.
+- **Lake Score:** N/A (no coverage-scored questions).
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | mode: SCOPE_REDUCTION, 0 critical gaps |
-| Outside Review | native fallback (Plan subagent; Codex not installed) | Independent 2nd opinion | 1 | unavailable (native only) | 13 findings (native); 12 resolved by D6–D8, 1 kept by D3; 0 unresolved |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 | — | — |
+| Outside Review | native fallback (Plan subagent; Codex not installed) | Independent 2nd opinion | 2 | unavailable (native only) | CEO round: 13 findings, 13 dispositioned; Eng round: 11 findings, 11 dispositioned; 0 unresolved |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | CLEAR | 5 issues, 0 critical gaps |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** provider codex, phase plan-review: unavailable (CLI not installed). The native Plan-subagent fallback completed within the 5-minute timer with 13 findings. No completed external review.
-- **VERDICT:** CEO CLEARED. Eng review required.
+- **OUTSIDE COVERAGE:** provider codex, phase plan-review (CEO and Eng): unavailable (CLI not installed). Native Plan-subagent fallbacks completed both times. No completed external review.
+- **VERDICT:** CEO + ENG CLEARED — ready to implement.
 
 NO UNRESOLVED DECISIONS
