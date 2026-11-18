@@ -10,6 +10,16 @@ import Foundation
     specChecks()
     privacyChecks()
     timerChecks()
+    setupChecks()
+}
+
+@MainActor func setupChecks() {
+    let line = SetupLine.claudeCode(port: 47823, token: "abcd1234")
+    check(line.contains("http://127.0.0.1:47823/mcp") && line.contains("Bearer abcd1234"), "setup line has URL and token")
+    check(line.hasPrefix("claude mcp remove over-the-shoulder -s user"), "setup line replaces an old entry")
+    let masked = SetupLine.masked(port: 47823, token: "abcd1234")
+    check(!masked.contains("abcd1234") && masked.contains("••••1234"), "on-screen line masks the token")
+    check(SetupLine.allowRule == "mcp__over-the-shoulder", "allow rule names the server")
 }
 
 @MainActor func matcherChecks() {

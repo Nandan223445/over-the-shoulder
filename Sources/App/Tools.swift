@@ -170,8 +170,10 @@ enum DemoInput {
     }
 }
 
-/// Append-only JSON-lines log (T9 formalizes it). Never logs tokens or tool arguments.
+/// Append-only JSON-lines log (T9). Never logs tokens, tool arguments or screen text: only events,
+/// statuses, ids, counts and timings. Rotates at 5 MB (one old file kept). `scripts/report.mjs` summarizes it.
 enum RunLog {
+    static let maxBytes = 5_000_000
     static let url: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/OverTheShoulder")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -184,6 +186,11 @@ enum RunLog {
         obj["ts"] = ISO8601DateFormatter().string(from: Date())
         var line = MCPCore.encode(obj)
         line.append(0x0A)
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > maxBytes {
+            let old = url.deletingLastPathComponent().appendingPathComponent("run.1.jsonl")
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.moveItem(at: url, to: old)
+        }
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile()
             h.write(line)

@@ -345,13 +345,13 @@ After v1: the loop works in any app from Claude Code, with verified steps and si
   - Surfaced by: Sections 1, 2, 4
   - Files: `Sources/Core/*`, `Sources/App/SessionManager.swift`
   - Verify: CoreChecks plus `scripts/e2e.mjs`
-- [ ] **T7 (P1, human ~4h / CC ~20min)** — security — Origin/Host checks, 0600 token file, redaction in screenshots/text, private bundle filter.
+- [x] **T7 (P1, human ~4h / CC ~20min)** — security — Origin/Host checks, 0600 token file, redaction in screenshots/text, private bundle filter.
   - Surfaced by: Section 3
   - Verify: unit tables plus e2e 401/403
-- [ ] **T8 (P2, human ~4h / CC ~20min)** — menu bar + "Connect an agent" window (S2), token rotate, status colors.
+- [x] **T8 (P2, human ~4h / CC ~20min)** — menu bar + "Connect an agent" window (S2), token rotate, status colors.
   - **D6/O1:** the window and README also show the one-time Claude Code allow rule for `mcp__over-the-shoulder__*`, which the user adds themselves. The app never edits Claude settings.
   - Verify: manual; copying the setup line + `claude mcp add` works
-- [ ] **T9 (P2, human ~2h / CC ~10min)** — observability — the run.jsonl log + `scripts/report.mjs`.
+- [x] **T9 (P2, human ~2h / CC ~10min)** — observability — the run.jsonl log + `scripts/report.mjs`.
   - Verify: the log has step lines with no screen text
 - [ ] **T10 (P1, manual)** — acceptance — the install demo and the Spotify Jam from Claude Code; a wrong click noticed ≤2 s.
   - Run with permission prompts on once to confirm the allow rule works.
@@ -597,10 +597,10 @@ Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T1
 - [x] **T6 (P1, human ~2d / CC ~1h)** — StepRunner (data-driven table), `guide_step`/`wait` with pending, postconditions enum (O2, E-N3), wrong-click rule (O4), stall/timeout, step-only cancel (EO4), card actions enum.
   - Files: `Sources/Core/StepMachine.swift`, `Sources/Core/Postcondition.swift`, `Sources/App/SessionManager.swift`, `Sources/App/Watcher.swift`
   - Verify: CoreChecks + e2e flows from the test plan
-- [ ] **T7 (P1, human ~4h / CC ~20min)** — redaction in screenshots/text + the private filter, banners included (O7).
+- [x] **T7 (P1, human ~4h / CC ~20min)** — redaction in screenshots/text + the private filter, banners included (O7).
   - Files: `Sources/Core/Privacy.swift`, `Sources/App/Capture.swift`
   - Verify: the PrivateStub window never appears; key-shaped text is redacted
-- [ ] **T8 (P2, human ~4h / CC ~20min)** — menu bar, "Connect an agent" window (setup line + allow rule + rotate), reconnect help text (EO2).
+- [x] **T8 (P2, human ~4h / CC ~20min)** — menu bar, "Connect an agent" window (setup line + allow rule + rotate), reconnect help text (EO2).
   - Files: `Sources/App/MenuBar.swift`, `Sources/App/ConnectWindow.swift`, `README.md`
   - Verify: manual copy → `claude mcp add` works
 - [ ] **T9 (P2, human ~2h / CC ~10min)** — run.jsonl + `scripts/report.mjs`.
@@ -675,3 +675,8 @@ NO UNRESOLVED DECISIONS
 - **T5 + T6 result (2026-11-18):** PASS. `scripts/e2e.mjs` (app in `--demo`, GuideDemo + PrivateStub fixtures, real CGEvent clicks) passes 3/3 consecutive runs, 20 checks each: pointer on an AX target + click → `done`/verified in ≈4.4 s; 2 wrong clicks → `wrong` + screenshot; idle → `stuck(stalled)` in ≈4 s with `stall_s: 3`; missing target → `target_not_found` + candidates; long step → `pending` at 25 s, `step_active` meanwhile, `wait` → `done`; client abort → step ends after the 10 s grace; PrivateStub text never in `look()`; `end_guide` → `no_session`.
   - **Lesson (EO7 confirmed):** whole-display change detection made stalls impossible on a real desktop (a terminal spinner counts as change), and whole-screen averaging missed small changes. Fix: the SCStream follows only the front app's windows (refiltered when the user switches apps; switching counts as progress), with per-cell 64×40 averages and a 3/255 threshold. Wrong-click change wait is 1.5 s. Clicks the watcher ignores are logged with a reason (`click_ignored`).
   - **T7 progress:** key-shaped text is blacked out in screenshots and redacted in look()/candidate text (unit-tested); PrivateStub verified live. Still open for T7: a live screenshot-redaction check.
+- **T7–T9 result (2026-11-18):** PASS.
+  - T7: GuideDemo shows a random fake `sk-…` key (also written to a log file so the e2e knows it); look() returns `API key: [redacted]`, no 8-char piece of the key appears anywhere in the result, and the screenshot line is a solid black bar (checked by eye once). PrivateStub stays hidden.
+  - T8: menu-bar icon green (ready) / blue (guiding, "seeing your screen") / red (missing permission or port busy); End guide; "Connect an agent…" window with a masked setup line, Copy (clipboard cleared after 60 s), allow rule `mcp__over-the-shoulder`, reconnect help, Change token (rotates file + server guard); "token was reset" notice. `--connect` opens the window.
+  - T9: run.jsonl rotates at 5 MB; `scripts/report.mjs` summarizes step outcomes, tool errors, ignored clicks and problems.
+  - e2e passes 4/4 after making the fixture's wrong-click change realistic (digit shuffles like 581→518 barely change pixels; real controls open or replace things).

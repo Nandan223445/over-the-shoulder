@@ -13,6 +13,7 @@ open /Applications/OverTheShoulder.app --args --selftest-eyes --private-extra co
 for _ in $(seq 60); do [ -s "$LOG" ] && break; sleep 1; done
 osascript -e 'tell application "TextEdit" to close (every document whose name is "canary.rtf") saving no' >/dev/null 2>&1 || true
 cat "$LOG"
+open /Applications/OverTheShoulder.app  # the self-test run exits; bring the app back
 grep -q 'self_control_found=true' "$LOG" && grep -q 'self_excluded=true' "$LOG" \
   && grep -q 'private_control_found=true' "$LOG" && grep -q 'private_hidden=true' "$LOG" \
   && echo "selftest-eyes: all passed" || { echo "selftest-eyes: FAILED"; exit 1; }

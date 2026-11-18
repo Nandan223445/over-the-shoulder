@@ -20,6 +20,15 @@ final class Demo: NSObject, NSApplicationDelegate {
         button("Print", x: 30, #selector(print))
         button("Open Anyway", x: 190, #selector(open))
         button("Cancel", x: 350, #selector(cancel))
+        // A fake key-shaped string (random each launch): look() must black it out and redact it (T7).
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789")
+        let key = "sk-demo-" + String((0..<28).map { _ in chars.randomElement()! })
+        let keyFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/OverTheShoulder/guidedemo-fake-key.txt")
+        try? key.write(to: keyFile, atomically: true, encoding: .utf8)  // so the e2e knows what must not leak
+        let fake = NSTextField(labelWithString: "API key: " + key)
+        fake.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
+        fake.frame = NSRect(x: 30, y: 30, width: 470, height: 24)
+        v.addSubview(fake)
         status.frame = NSRect(x: 30, y: 80, width: 460, height: 40)
         status.font = .systemFont(ofSize: 24, weight: .semibold)
         v.addSubview(status)
@@ -29,8 +38,13 @@ final class Demo: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    @objc func print() { status.stringValue = "Printing page \(Int.random(in: 1...999))" }
-    @objc func cancel() { status.stringValue = "Cancelled \(Int.random(in: 1...999))" }
+    // Like real controls, each click visibly changes something (alternating, so repeats change too).
+    var prints = 0
+    @objc func print() {
+        prints += 1
+        status.stringValue = prints % 2 == 1 ? "Printing…" : "Printer offline — check the cable"
+    }
+    @objc func cancel() { status.stringValue = status.stringValue == "Cancelled" ? "Waiting" : "Cancelled" }
     @objc func open() {
         status.stringValue = "Opened it"
         window.title = "GuideDemo — opened"

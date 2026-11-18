@@ -19,7 +19,7 @@ final class MCPServer {
     nonisolated static let defaultPort = 47823
 
     let port: Int
-    let guard_: HTTPGuard
+    private(set) var guard_: HTTPGuard
     let mcp: MCPCore
     let tools: Tools
     private var listener: NWListener?
@@ -34,6 +34,9 @@ final class MCPServer {
                            name: OTS.name, version: OTS.version, instructions: ToolCatalog.instructions)
         self.tools = tools
     }
+
+    /// After a token change, new requests need the new token; existing sessions keep working until they reconnect.
+    func setToken(_ token: String) { guard_ = HTTPGuard(port: port, token: token) }
 
     func start() {
         let params = NWParameters.tcp

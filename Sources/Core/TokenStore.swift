@@ -21,6 +21,14 @@ public struct TokenStore {
         return try rotate()
     }
 
+    /// Like load(), but also says whether the old token was missing or unusable and got replaced
+    /// (the menu then shows "token reset — copy the new setup line").
+    public func loadReportingReset() throws -> (token: String, reset: Bool) {
+        if let t = try? read() { return (t, false) }
+        let existed = FileManager.default.fileExists(atPath: file.path)
+        return (try rotate(), existed)
+    }
+
     /// Writes a fresh random token (32 bytes, hex) and returns it.
     @discardableResult
     public func rotate() throws -> String {

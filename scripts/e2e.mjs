@@ -104,7 +104,18 @@ const sid2 = (await tool('guide_step', step({ stall_s: 120 }))).step_id;  // pre
 ok(!!sid2, 'cancelled step ended after the grace, a new step can start');
 await tool('end_guide');
 
-// 7. Private apps never reach the agent.
+// 7a. Key-shaped text is redacted in text and blacked out in the screenshot (T7).
+demo(); await sleep(1500);
+await tool('start_guide', { goal: 'redaction' });
+const look1 = await tool('look');
+const fakeKey = readFileSync(`${homedir()}/Library/Logs/OverTheShoulder/guidedemo-fake-key.txt`, 'utf8').trim().slice(8);
+const lookText = JSON.stringify(look1);
+const chunks = Array.from({ length: fakeKey.length - 7 }, (_, i) => fakeKey.slice(i, i + 8));
+ok(!chunks.some((c) => lookText.includes(c)), 'no 8-char piece of the fake API key in look() text');
+ok(look1.redacted_boxes >= 1, `screenshot has blacked-out boxes (${look1.redacted_boxes})`);
+await tool('end_guide');
+
+// 7b. Private apps never reach the agent.
 await tool('start_guide', { goal: 'privacy' });
 const phrase = 'ZQ' + randomBytes(4).toString('hex').toUpperCase().replace(/[0-9]/g, (d) => 'KLMNPRSTVW'[d]);
 const stub = spawn(`${FIX}PrivateStub.app/Contents/MacOS/PrivateStub`, [phrase], { stdio: 'ignore' });
