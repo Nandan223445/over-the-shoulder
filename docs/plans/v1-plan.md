@@ -335,11 +335,11 @@ After v1: the loop works in any app from Claude Code, with verified steps and si
   - Surfaced by: T0
   - Files: `Sources/CoreChecks/main.swift`
   - Verify: `swift run CoreChecks` exits 0 and fails on a planted bad check
-- [ ] **T5 (P1, human ~1d / CC ~30min)** — overlay — port Pointer/Card/Accessibility/Tracker into the app.
+- [x] **T5 (P1, human ~1d / CC ~30min)** — overlay — port Pointer/Card/Accessibility/Tracker into the app.
   - Surfaced by: 0B
   - Files: `Sources/App/Overlay/*`
   - Verify: the demo window button is pointed at, checked by the new HTTP `scripts/e2e.mjs`. The old stdin `e2e.mjs` is not reused. (O8)
-- [ ] **T6 (P1, human ~2d / CC ~1h)** — core — Session/Step state machine, guide_step/wait/look/point/say/end_guide, postconditions, wrong-click/stall/timeout, pending.
+- [x] **T6 (P1, human ~2d / CC ~1h)** — core — Session/Step state machine, guide_step/wait/look/point/say/end_guide, postconditions, wrong-click/stall/timeout, pending.
   - **v1 `done_when` list (O2):** `text_visible`, `app_frontmost`, `app_running`, `app_installed`, `file_exists`/`download` (glob in ~/Downloads, no `.crdownload` or `.download`), `volume_mounted`, `ax_value`, `window_title`, `screen_changed`. Ported from guide-overlay `server/checks.js`, with async gate kinds that never go amber.
   - **Wrong click (O4):** counts only if the mouse-up lands on an interactive AX element (button, link, menu item, checkbox, tab, row) that isn't the target or an `allow` label, AND something changes. A 1.5 s grace follows step start. Window focus clicks, Finder double-clicks on the expected file, popover dismissals and Dock bounces don't count. Where AX is empty (Spotify), the card says "That wasn't it" without a name.
   - Surfaced by: Sections 1, 2, 4
@@ -603,7 +603,7 @@ Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T1
 - [x] **T8 (P2, human ~4h / CC ~20min)** — menu bar, "Connect an agent" window (setup line + allow rule + rotate), reconnect help text (EO2).
   - Files: `Sources/App/MenuBar.swift`, `Sources/App/ConnectWindow.swift`, `README.md`
   - Verify: manual copy → `claude mcp add` works
-- [ ] **T9 (P2, human ~2h / CC ~10min)** — run.jsonl + `scripts/report.mjs`.
+- [x] **T9 (P2, human ~2h / CC ~10min)** — run.jsonl + `scripts/report.mjs`.
   - Files: `Sources/App/RunLog.swift`, `scripts/report.mjs`
   - Verify: the log has no screen text or tokens
 - [ ] **T10 (P1, manual)** — acceptance: the .dmg fixture install (EO6) + Spotify Jam + a wrong click from Claude Code; false wrong-click count is 0.
