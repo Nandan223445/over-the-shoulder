@@ -89,14 +89,14 @@ final class MCPServer {
             inflight[token.key] = token
             conn.current = token
             Task { @MainActor in
-                let (payload, isError) = await self.tools.call(name, args, session: sid, token: token)
+                let (payload, isError, jpeg) = await self.tools.call(name, args, session: sid, token: token)
                 self.inflight[token.key] = nil
                 conn.current = nil
                 if token.isCancelled {
                     RunLog.event("result_dropped", ["tool": name, "reason": token.cancelReason ?? ""])
                     return
                 }
-                conn.send(MCPCore.toolResult(id, payload, isError: isError), close: false)
+                conn.send(MCPCore.toolResult(id, payload, isError: isError, jpeg: jpeg), close: false)
             }
         }
     }

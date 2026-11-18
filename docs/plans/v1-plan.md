@@ -325,7 +325,7 @@ After v1: the loop works in any app from Claude Code, with verified steps and si
   - Surfaced by: A2
   - Files: `Sources/App/MCPServer.swift`, `Sources/Core/JSONRPC.swift`
   - Verify: Claude Code lists the tools; a 60 s blocking test call → record when the client gives up
-- [ ] **T3 (P1, human ~4h / CC ~20min)** — eyes — Spike 3: SCK capture with the self/private filter, plus Vision on a Spotify crop finds "Start a Jam".
+- [x] **T3 (P1, human ~4h / CC ~20min)** — eyes — Spike 3: SCK capture with the self/private filter, plus Vision on a Spotify crop finds "Start a Jam".
   - **Plus (O3):** Claude Code locates Spotify's text-less devices icon from a real `look()` snapshot. Record the hit rate over 10 tries.
   - **Plus (O7):** call `updateContentFilter` whenever windows open or close. Exclude the Notification Center process (banners). Test: open Messages mid-session and assert it's not captured. Private-app steps use AX focus/value changes only for stall and wrong-click.
   - Surfaced by: unverified #3, T-SELF
@@ -584,7 +584,7 @@ Order: T1 → T2 → T3 (gates) → T4 → T5 → T6 → T7 → T8 → T9 → T1
   - Covers: HTTPGuard (EO8), the MCP subset (E-N1), token + Origin/Host (EO10), fixed port (EO3), `start_guide`/`end_guide`/`look`, and measuring the client's max block and Esc semantics (EO4/O10).
   - Files: `Sources/Core/HTTPGuard.swift`, `Sources/Core/JSONRPC.swift`, `Sources/App/MCPServer.swift`, `Sources/App/Tools.swift`
   - Verify: `claude mcp add …` lists 5 tools; e2e 401/403/411/413/417/405/202
-- [ ] **T3 (P1, human ~4h / CC ~20min)** — eyes spike (gate).
+- [x] **T3 (P1, human ~4h / CC ~20min)** — eyes spike (gate).
   - Covers: SCStream + window-level filter (EO7), Vision "Start a Jam", the Spotify devices-icon hit rate over 10 tries via `look()` (O3), CPU measurement.
   - Files: `Sources/App/Capture.swift`, `Sources/App/TextFinder.swift`
   - Verify: printed boxes; hit rate ≥ 8/10 to pass, otherwise rethink before T4
@@ -665,3 +665,9 @@ NO UNRESOLVED DECISIONS
   - **Esc:** sends `notifications/cancelled` with the request id (seen at 32.5 s into a call). The connection-close path also cancels. Both end the step only (EO4).
   - `scripts/e2e-transport.sh` covers 401/403/404/405/411/413/417/202, sessions, DELETE and close-as-cancel; 20/20 pass. The token never appears in run.jsonl.
   - `spike_block` stays behind the `--spike` launch flag (not listed otherwise) for re-measuring other clients (Codex, Cursor) in round 2.
+- **T3 result (2026-11-18):** PASS.
+  - `look()` = SCK `captureImage` at full resolution → Vision (accurate, no language correction) on a serial eyes queue → ≤1280 px JPEG (≈230 KB) with boxes rescaled to it, plus the front app's labeled AX controls. ≈0.7–0.9 s per call.
+  - Self-exclusion and private-app hiding verified live by `scripts/selftest-eyes.sh` (a canary in our own window, and a random phrase in TextEdit treated as private; both readable in the control capture, gone in the real one). The filter is rebuilt from current shareable content on every capture, so it can't go stale; Notification Center is in the private list (banners).
+  - Vision found "Start a Jam" in Spotify's Connect panel (conf 1.0). Spotify's AX tree still exposes only the menu bar, which confirms OCR + xy are needed.
+  - **O3 hit rate: 10/10.** `claude -p --model sonnet` located the text-less devices icon from `look()` each time, centered on the icon (≈ $0.04 per try). Two test-design lessons: the target app must cover the terminal, or chat text on screen can leak answers (the agent correctly refused to trust it); and gate each try on the frontmost app.
+  - **Moved to T6:** the 4 fps `SCStream` watcher, its `updateContentFilter` on window changes, and its CPU measurement. That is where the stream is consumed; `look()` doesn't need it.

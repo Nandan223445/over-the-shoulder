@@ -1,6 +1,7 @@
 // A tiny test runner: the Command Line Tools ship neither XCTest nor Swift Testing's macros.
 // `swift run CoreChecks` exits non-zero on the first failing group.
 import Core
+import CoreGraphics
 import Foundation
 
 var failures = 0
@@ -115,6 +116,23 @@ do {
     if case .sessionEnded = core.handle(HTTPRequest(method: "DELETE", target: "/mcp", headers: ["Mcp-Session-Id": sid ?? ""])) {} else { check(false, "DELETE ends session") }
     check(resp(post(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#, sid: sid))?.status == 404, "deleted session → 404")
     check(ToolCatalog.definitions(includeSpike: true).count == 6, "spike tool only when asked")
+}
+
+
+// Snapshot geometry + text matching (R1-10)
+do {
+    let m = SnapshotMapping(displayID: 1, origin: CGPoint(x: 100, y: 50), scale: 0.5, width: 640, height: 400)
+    check(m.toScreen(x: 0, y: 0) == CGPoint(x: 100, y: 50), "pixel 0,0 → display origin")
+    check(m.toScreen(x: 320, y: 200) == CGPoint(x: 740, y: 450), "pixel → point divides by scale")
+    check(m.toScreen(x: 640, y: 10) == nil && m.toScreen(x: -1, y: 0) == nil, "out-of-image pixel → nil")
+    check(m.toImage(CGRect(x: 740, y: 450, width: 20, height: 10)) == CGRect(x: 320, y: 200, width: 10, height: 5), "screen rect → image rect")
+    let tb = TextBox(text: "x", normalized: CGRect(x: 0.5, y: 0.0, width: 0.25, height: 0.1), imageWidth: 400, imageHeight: 200, confidence: 1)
+    check(tb.rect == CGRect(x: 200, y: 180, width: 100, height: 20), "Vision box flips to top-left pixels (got \(tb.rect))")
+    let boxes = [TextBox(text: "Start a Jam now", rect: .zero, confidence: 1), TextBox(text: "start  a jam", rect: .zero, confidence: 1),
+                 TextBox(text: "Jam", rect: .zero, confidence: 1)]
+    check(TextMatch.find("Start a Jam", in: boxes).map(\.text) == ["start  a jam", "Start a Jam now"], "exact match ranks before contains")
+    check(TextMatch.find("  ", in: boxes).isEmpty, "blank query finds nothing")
+    check(!Staleness.isStale(created: Date().addingTimeInterval(-29)) && Staleness.isStale(created: Date().addingTimeInterval(-31)), "30 s staleness")
 }
 
 print(failures == 0 ? "CoreChecks: all passed" : "CoreChecks: \(failures) failed")

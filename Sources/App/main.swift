@@ -24,6 +24,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         writeStatus()
         if CommandLine.arguments.contains("--status") { exit(0) }
         if CommandLine.arguments.contains("--request") { request() }
+        if CommandLine.arguments.contains("--selftest-eyes") {
+            let args = CommandLine.arguments
+            let extra = args.firstIndex(of: "--private-extra").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+            let canary = args.firstIndex(of: "--private-canary").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "PRIVATE CANARY"
+            Task { @MainActor in
+                let lines = await SelfTest.eyes(privateExtra: extra, privateCanary: canary)
+                let url = RunLog.url.deletingLastPathComponent().appendingPathComponent("selftest.txt")
+                try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+                exit(0)
+            }
+        }
     }
 
     func statusLine() -> String {

@@ -1,4 +1,5 @@
 // Tool handlers. T2 implements the session tools; guide_step/wait arrive in T6, look in T3.
+import AppKit
 import Core
 import Foundation
 
@@ -12,14 +13,54 @@ final class Tools {
     }
 
     private(set) var guide: GuideSession?
+    private(set) var lastSnapshot: Snapshot?  // one per session (memory bound), stale after 30 s
+    let capture = Capture()
     var onChange: (() -> Void)?
 
-    func call(_ name: String, _ args: [String: Any], session: String, token: CallToken) async -> ([String: Any], Bool) {
+    func call(_ name: String, _ args: [String: Any], session: String, token: CallToken) async -> ([String: Any], Bool, Data?) {
         let t0 = Date()
+        if name == "look" {
+            let (payload, isError, jpeg) = await look()
+            RunLog.event("tool_call", ["tool": name, "ms": Int(Date().timeIntervalSince(t0) * 1000), "error": isError])
+            return (payload, isError, jpeg)
+        }
         let (payload, isError) = await dispatch(name, args, session: session, token: token)
         RunLog.event("tool_call", ["tool": name, "ms": Int(Date().timeIntervalSince(t0) * 1000), "error": isError,
                                    "cancelled": token.cancelReason ?? ""])
-        return (payload, isError)
+        return (payload, isError, nil)
+    }
+
+    /// Screenshot (self and private apps hidden) + on-screen text + the front app's controls.
+    func look() async -> ([String: Any], Bool, Data?) {
+        guard guide != nil else { return (["error": "no_session", "detail": "call start_guide first"], true, nil) }
+        let snap: Snapshot
+        do {
+            snap = try await capture.snapshot()
+        } catch CaptureError.noPermission {
+            return (["error": "no_screen_permission", "detail": "the user must allow Screen Recording for OverTheShoulder"], true, nil)
+        } catch {
+            return (["error": "capture_failed", "detail": "\(error)"], true, nil)
+        }
+        lastSnapshot = snap
+        let front = NSWorkspace.shared.frontmostApplication
+        var controls: [[String: Any]] = []
+        if let front, AXIsProcessTrusted(), !PrivateApps.bundleIDs.contains(front.bundleIdentifier ?? "") {
+            let pid = front.processIdentifier
+            let items = await withCheckedContinuation { cont in TextFinder.queue.async { cont.resume(returning: AX.controls(pid: pid)) } }
+            controls = items.compactMap { it in
+                let r = snap.mapping.toImage(it.rect)
+                guard r.maxX > 0, r.maxY > 0, r.minX < Double(snap.mapping.width), r.minY < Double(snap.mapping.height) else { return nil }
+                return ["role": it.role, "label": it.label, "x": Int(r.minX), "y": Int(r.minY), "w": Int(r.width), "h": Int(r.height)]
+            }
+        }
+        let payload: [String: Any] = [
+            "snapshot_id": snap.id, "width": snap.mapping.width, "height": snap.mapping.height,
+            "mapping": snap.mapping.json, "front_app": front?.localizedName ?? "",
+            "texts": snap.texts.prefix(400).map(\.json), "controls": controls,
+            "hidden_private_apps": snap.hiddenApps,
+            "note": "Coordinates are pixels in this image. Use target.xy with this snapshot_id within 30 s.",
+        ]
+        return (payload, false, snap.jpeg)
     }
 
     private func dispatch(_ name: String, _ args: [String: Any], session: String, token: CallToken) async -> ([String: Any], Bool) {
@@ -39,10 +80,11 @@ final class Tools {
         case "end_guide":
             guard let g = guide else { return (["status": "ended", "detail": "no session was open"], false) }
             guide = nil
+            lastSnapshot = nil
             onChange?()
             return (["status": "ended", "session_id": g.id], false)
 
-        case "guide_step", "wait", "look":
+        case "guide_step", "wait":
             guard guide != nil else { return (["error": "no_session", "detail": "call start_guide first"], true) }
             return (["error": "not_implemented", "detail": "\(name) arrives in a later build step"], true)
 
@@ -66,6 +108,7 @@ final class Tools {
     func mcpSessionEnded(_ sid: String) {
         if guide?.mcpSession == sid {
             guide = nil
+            lastSnapshot = nil
             onChange?()
         }
     }

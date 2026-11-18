@@ -140,8 +140,11 @@ public final class MCPCore {
     }
 
     /// A tool result: the payload as JSON text (what agents read) and as structuredContent.
-    public static func toolResult(_ id: RPCId, _ payload: [String: Any], isError: Bool = false) -> HTTPResponse {
+    public static func toolResult(_ id: RPCId, _ payload: [String: Any], isError: Bool = false, jpeg: Data? = nil) -> HTTPResponse {
         let text = String(decoding: encode(payload), as: UTF8.self)
-        return result(id, ["content": [["type": "text", "text": text]], "structuredContent": payload, "isError": isError])
+        var content: [[String: Any]] = []
+        if let jpeg { content.append(["type": "image", "data": jpeg.base64EncodedString(), "mimeType": "image/jpeg"]) }
+        content.append(["type": "text", "text": text])
+        return result(id, ["content": content, "structuredContent": payload, "isError": isError])
     }
 }
