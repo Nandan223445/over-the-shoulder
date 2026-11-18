@@ -1,0 +1,3 @@
+.build/
+.gstack/
+*.p12

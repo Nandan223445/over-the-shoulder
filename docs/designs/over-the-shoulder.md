@@ -144,7 +144,7 @@ Each one returns immediately to the agent:
 
 ### Local server security (R1-11, R1-12)
 - The server binds `127.0.0.1` only, on a fixed default port, 47823, configurable. It rejects any request whose `Origin` header is present and not `null`, or whose `Host` isn't the loopback address (DNS-rebinding defense, per the MCP Streamable HTTP spec).
-- A per-install bearer token is stored in the Keychain, rotatable from the menu bar, and shown in a "Connect an agent" window with ready-to-paste setup lines that include it, e.g. `claude mcp add --transport http over-the-shoulder http://127.0.0.1:47823/mcp --header "Authorization: Bearer <token>"`. The exact syntax is verified per client in the transport spike.
+- A per-install bearer token is stored in a user-only (0600) file (the Keychain was dropped in T1: without an Apple Team ID, items are locked to one build), rotatable from the menu bar, and shown in a "Connect an agent" window with ready-to-paste setup lines that include it, e.g. `claude mcp add --transport http over-the-shoulder http://127.0.0.1:47823/mcp --header "Authorization: Bearer <token>"`. The exact syntax is verified per client in the transport spike.
 
 ### Clipboard (R1-14)
 - `clipboard_changed` uses `NSPasteboard.changeCount` polling only, which never reads contents and causes no privacy alert.
