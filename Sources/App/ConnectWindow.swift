@@ -27,7 +27,7 @@ final class ConnectWindow: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow() -> NSWindow {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 360), styleMask: [.titled, .closable],
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 460), styleMask: [.titled, .closable],
                          backing: .buffered, defer: false)
         w.title = "Connect an agent"
         w.isReleasedWhenClosed = false
@@ -58,27 +58,32 @@ final class ConnectWindow: NSObject, NSWindowDelegate {
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 22, bottom: 18, right: 22)
         if !notice.isEmpty { stack.addArrangedSubview(text(notice, weight: .semibold, color: .systemOrange)) }
+        stack.addArrangedSubview(text("Easiest: run ./install.sh from the download — it sets up every AI app you have.", weight: .semibold))
         stack.addArrangedSubview(text("Claude Code — run this once in Terminal:", weight: .semibold))
-        stack.addArrangedSubview(text(SetupLine.claudeCode(port: port), mono: true, color: .secondaryLabelColor))
+        stack.addArrangedSubview(text(SetupLine.claudeCodeStdio, mono: true, color: .secondaryLabelColor))
+        stack.addArrangedSubview(text("Claude desktop app, Cursor, Codex or any other AI: add a local (stdio) tool with this command:", weight: .semibold))
+        stack.addArrangedSubview(text(SetupLine.bridgePath, mono: true, color: .secondaryLabelColor))
         let row = NSStackView()
         row.orientation = .horizontal
-        row.addArrangedSubview(button("Copy setup line", #selector(copyLine)))
+        row.addArrangedSubview(button("Copy Claude Code line", #selector(copyLine)))
+        row.addArrangedSubview(button("Copy command path", #selector(copyPath)))
         row.addArrangedSubview(button("Copy allow rule", #selector(copyRule)))
         stack.addArrangedSubview(row)
         stack.addArrangedSubview(text(SetupLine.allowHelp, size: 12, color: .secondaryLabelColor))
         stack.addArrangedSubview(text(SetupLine.reconnectHelp, size: 12, color: .secondaryLabelColor))
-        stack.addArrangedSubview(text("Codex and Cursor: coming in round 2.", size: 12, color: .tertiaryLabelColor))
+        stack.addArrangedSubview(text("Only takes a URL? Use \(SetupLine.claudeCode(port: port).components(separatedBy: "; ").last ?? "")", size: 11, color: .tertiaryLabelColor))
         stack.addArrangedSubview(button("Change token…", #selector(rotate)))
-        stack.frame = NSRect(x: 0, y: 0, width: 560, height: 360)
+        stack.frame = NSRect(x: 0, y: 0, width: 600, height: 460)
         return stack
     }
 
     @objc private func copyLine() {
-        copy(SetupLine.claudeCode(port: port))
+        copy(SetupLine.claudeCodeStdio)
         RunLog.event("setup_line_copied", [:])
     }
 
     @objc private func copyRule() { copy(SetupLine.allowRule) }
+    @objc private func copyPath() { copy(SetupLine.bridgePath) }
 
     private func copy(_ s: String) {
         NSPasteboard.general.clearContents()

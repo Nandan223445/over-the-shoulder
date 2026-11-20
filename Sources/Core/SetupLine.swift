@@ -4,12 +4,23 @@ import Foundation
 public enum SetupLine {
     public static let serverName = "over-the-shoulder"
 
+    /// The stdio bridge inside the app. Every agent can launch it; it opens the app if needed and
+    /// reads the token itself, so this is the recommended setup everywhere.
+    public static let bridgePath = "/Applications/OverTheShoulder.app/Contents/Helpers/ots-mcp"
+
+    /// Claude Code (terminal or the Claude desktop app's Code tab).
+    public static let claudeCodeStdio =
+        "claude mcp remove \(serverName) -s user 2>/dev/null; claude mcp add -s user \(serverName) -- \"\(bridgePath)\""
+
+    /// For JSON configs (Claude desktop app, Cursor) and TOML (Codex).
+    public static var jsonEntry: String { "\"\(serverName)\": { \"command\": \"\(bridgePath)\" }" }
+    public static var codexEntry: String { "[mcp_servers.\"\(serverName)\"]\ncommand = \"\(bridgePath)\"\nstartup_timeout_sec = 30" }
+
     /// Where the app keeps its token (0600), as the shell should spell it.
     public static let tokenPathForShell = "$HOME/Library/Application Support/OverTheShoulder/token"
 
-    /// One idempotent line for Terminal: removes any old entry (e.g. after a token change), then adds.
-    /// The token is read from its file when the line runs, so it never sits on the clipboard or in
-    /// shell history (Claude Code still stores it in ~/.claude.json, as before).
+    /// The HTTP alternative for agents that only take a URL. The token is read from its file when the
+    /// line runs, so it never sits on the clipboard or in shell history.
     public static func claudeCode(port: Int) -> String {
         "claude mcp remove \(serverName) -s user 2>/dev/null; "
             + "claude mcp add --transport http -s user \(serverName) http://127.0.0.1:\(port)/mcp "
@@ -26,7 +37,7 @@ public enum SetupLine {
         """
 
     public static let reconnectHelp = """
-        If your AI says the over-the-shoulder tools are missing: open OverTheShoulder first, \
-        then in Claude Code run /mcp and choose Reconnect.
+        With the setup above your AI opens OverTheShoulder by itself. If it still says the tools are \
+        missing: in Claude Code run /mcp and choose Reconnect; in the Claude desktop app, restart it.
         """
 }
