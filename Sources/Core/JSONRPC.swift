@@ -39,9 +39,11 @@ public enum MCPAction {
 
 public final class MCPCore {
     public static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26"]
-    public static let maxSessions = 32
+    public static let maxSessions = 64
 
-    public private(set) var sessions: [String] = []  // oldest first
+    /// Least recently used first: every request moves its session to the end, so the cap only ever
+    /// drops sessions nobody is using (a busy agent mid-guide is never evicted).
+    public private(set) var sessions: [String] = []
     let tools: [[String: Any]]
     let toolNames: Set<String>
     let serverName: String
@@ -84,7 +86,8 @@ public final class MCPCore {
             return .respond(initialize(id, params))
         }
         guard let sid else { return .respond(MCPCore.rpcError(id, -32600, "missing Mcp-Session-Id", http: 400)) }
-        guard sessions.contains(sid) else { return .respond(.text(404, "unknown session; initialize again")) }
+        guard let at = sessions.firstIndex(of: sid) else { return .respond(.text(404, "unknown session; initialize again")) }
+        sessions.append(sessions.remove(at: at))  // most recently used
 
         guard let method else { return .respond(HTTPResponse(status: 202)) }  // a response from the client
         guard let id else {  // a notification

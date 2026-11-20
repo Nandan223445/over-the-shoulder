@@ -71,7 +71,8 @@ final class ConnectWindow: NSObject, NSWindowDelegate {
         stack.addArrangedSubview(row)
         stack.addArrangedSubview(text(SetupLine.allowHelp, size: 12, color: .secondaryLabelColor))
         stack.addArrangedSubview(text(SetupLine.reconnectHelp, size: 12, color: .secondaryLabelColor))
-        stack.addArrangedSubview(text("Only takes a URL? Use \(SetupLine.claudeCode(port: port).components(separatedBy: "; ").last ?? "")", size: 11, color: .tertiaryLabelColor))
+        stack.addArrangedSubview(text("Only takes a URL? \(SetupLine.httpURL(port: port)) with the header Authorization: Bearer <token> (the token is in \(SetupLine.tokenPathForShell)).",
+                                      size: 11, color: .tertiaryLabelColor))
         stack.addArrangedSubview(button("Change token…", #selector(rotate)))
         stack.frame = NSRect(x: 0, y: 0, width: 600, height: 460)
         return stack

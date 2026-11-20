@@ -22,5 +22,7 @@ extendedKeyUsage=critical,codeSigning
 CFG
 /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$DIR/cfg" -keyout "$DIR/key.pem" -out "$DIR/cert.pem" 2>/dev/null
 /usr/bin/openssl pkcs12 -export -inkey "$DIR/key.pem" -in "$DIR/cert.pem" -out "$DIR/id.p12" -passout "pass:$PASS" 2>/dev/null
-security import "$DIR/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$PASS" -T /usr/bin/codesign >/dev/null
+# No -T: no program (not even codesign) may use the key without asking you (review decision), so nothing
+# else on this Mac can quietly sign itself as OverTheShoulder and inherit its permissions.
+security import "$DIR/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$PASS" >/dev/null
 echo "created identity: $NAME"

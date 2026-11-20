@@ -1,9 +1,11 @@
 #!/bin/bash
 # Builds OverTheShoulder.app with SwiftPM (no Xcode) and signs it with the stable local identity.
+# The key is protected (review decision): macOS asks for your login password once per build — click Allow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 IDENTITY="OverTheShoulder Local Signing"
 DEST="${1:-/Applications}"
+[ -w "$DEST" ] || { echo "Can't write to $DEST. Use an administrator account (or ask an admin to run ./install.sh)." >&2; exit 1; }
 swift build -c release --product App
 swift build -c release --product Bridge
 APP="$DEST/OverTheShoulder.app"
@@ -24,7 +26,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST
-codesign --force --sign "$IDENTITY" --identifier dev.overtheshoulder.bridge "$APP/Contents/Helpers/ots-mcp"
+# The bridge needs no permissions: ad-hoc is enough, and the app's signature seals it. One keychain prompt total.
+codesign --force --sign - --identifier dev.overtheshoulder.bridge "$APP/Contents/Helpers/ots-mcp"
 codesign --force --sign "$IDENTITY" --identifier dev.overtheshoulder.app "$APP"
 codesign -dr - "$APP" 2>&1 | tail -1
 echo "built: $APP"

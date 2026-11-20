@@ -22,7 +22,6 @@ import Foundation
     check(line.hasPrefix("claude mcp remove over-the-shoulder -s user"), "setup line replaces an old entry")
     check(SetupLine.allowRule == "mcp__over-the-shoulder", "allow rule names the server")
     check(SetupLine.claudeCodeStdio.hasSuffix("-- \"/Applications/OverTheShoulder.app/Contents/Helpers/ots-mcp\""), "Claude Code line launches the bridge")
-    check(SetupLine.codexEntry.contains("[mcp_servers.\"over-the-shoulder\"]"), "Codex entry is a TOML table")
 }
 
 @MainActor func reviewFixChecks() {

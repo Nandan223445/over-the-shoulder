@@ -139,7 +139,23 @@ do {
                                                             body: Data(#"{"jsonrpc":"2.0","id":\#(i),"method":"initialize"}"#.utf8))),
            let id = r.headers.first(where: { $0.0 == "Mcp-Session-Id" })?.1 { ids.append(id) }
     }
-    check(ids.count == MCPCore.maxSessions + 1 && !capped.sessions.contains(ids[0]) && capped.sessions.contains(ids.last!), "oldest session evicted at the cap")
+    check(ids.count == MCPCore.maxSessions + 1 && !capped.sessions.contains(ids[0]) && capped.sessions.contains(ids.last!), "least recently used session evicted at the cap")
+    // A session that stays busy survives the cap even though it is the oldest.
+    let lru = MCPCore(tools: ToolCatalog.definitions(), name: "t", version: "0", instructions: "i")
+    func initOne(_ c: MCPCore, _ i: Int) -> String? {
+        if case .respond(let r) = c.handle(HTTPRequest(method: "POST", target: "/mcp", headers: ["Content-Type": "application/json"],
+                                                       body: Data(#"{"jsonrpc":"2.0","id":\#(i),"method":"initialize"}"#.utf8))) {
+            return r.headers.first(where: { $0.0 == "Mcp-Session-Id" })?.1
+        }
+        return nil
+    }
+    let busy = initOne(lru, 0)!
+    for i in 1...(MCPCore.maxSessions + 5) {
+        _ = initOne(lru, i)
+        _ = lru.handle(HTTPRequest(method: "POST", target: "/mcp", headers: ["Content-Type": "application/json", "Mcp-Session-Id": busy],
+                                   body: Data(#"{"jsonrpc":"2.0","id":99,"method":"ping"}"#.utf8)))
+    }
+    check(lru.sessions.contains(busy), "a busy session is never evicted")
 }
 
 

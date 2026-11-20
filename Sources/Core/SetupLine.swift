@@ -12,9 +12,8 @@ public enum SetupLine {
     public static let claudeCodeStdio =
         "claude mcp remove \(serverName) -s user 2>/dev/null; claude mcp add -s user \(serverName) -- \"\(bridgePath)\""
 
-    /// For JSON configs (Claude desktop app, Cursor) and TOML (Codex).
-    public static var jsonEntry: String { "\"\(serverName)\": { \"command\": \"\(bridgePath)\" }" }
-    public static var codexEntry: String { "[mcp_servers.\"\(serverName)\"]\ncommand = \"\(bridgePath)\"\nstartup_timeout_sec = 30" }
+    /// For agents that only take a URL: this plus the header `Authorization: Bearer <token>`.
+    public static func httpURL(port: Int) -> String { "http://127.0.0.1:\(port)/mcp" }
 
     /// Where the app keeps its token (0600), as the shell should spell it.
     public static let tokenPathForShell = "$HOME/Library/Application Support/OverTheShoulder/token"

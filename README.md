@@ -6,7 +6,7 @@ It runs entirely on your Mac. The only thing that leaves it is what your AI asks
 
 ## Install (Mac, about 5 minutes)
 
-Needs macOS 14 (Sonoma) or newer.
+Needs macOS 14.5 (Sonoma) or newer and an administrator account (it installs into Applications).
 
 ```bash
 git clone <this repo's URL>
@@ -16,7 +16,7 @@ cd over-the-shoulder
 
 The installer:
 1. Installs Apple's free developer tools if they're missing (a window pops up — click **Install**, then run `./install.sh` again).
-2. Builds the app and puts it in **Applications**. If macOS asks for your login password for "codesign", type it and click **Always Allow** (one time — it signs the app on your own Mac).
+2. Builds the app and puts it in **Applications**. macOS asks for your login password to sign it — type it and click **Allow** (not *Always Allow*). It asks once per install or update; that keeps other programs from quietly signing themselves as OverTheShoulder.
 3. Opens the app (◎ in the menu bar) and asks for two permissions. In **System Settings → Privacy & Security**, turn on **OverTheShoulder** under:
    - **Screen & System Audio Recording** — so it can see where you are
    - **Accessibility** — so it can find buttons and notice your clicks
@@ -71,9 +71,11 @@ That command opens OverTheShoulder by itself if it isn't running, so you don't h
 | "Another connection started this guide" | An older AI session still owns a guide. Click **End guide** on the card or in the menu bar, or wait 2 minutes. |
 | The pointer is in the wrong place | Ask your AI to call `look` and point using the screenshot. |
 | Port busy | Another app is using port 47823. Quit it and reopen OverTheShoulder. |
-| Rebuilding/updating | `git pull && ./install.sh` — your permissions are kept. |
+| Updating | `git pull && ./install.sh` — your permissions are kept. Your AI apps reconnect by themselves. |
+| "Swift 6 or newer is needed" | Update Apple's developer tools: System Settings → General → Software Update. |
+| "Another program is using OverTheShoulder's port" | Something else is using port 47823. Quit it, then open OverTheShoulder. |
 
-Logs: menu bar ◎ → **Open logs folder**, or `node scripts/report.mjs` for a summary.
+Logs: menu bar ◎ → **Open logs folder** (or, if you have Node installed, `node scripts/report.mjs` for a summary).
 
 ## Uninstall
 
@@ -83,4 +85,4 @@ Logs: menu bar ◎ → **Open logs folder**, or `node scripts/report.mjs` for a 
 
 ## For developers
 
-Swift (SwiftPM, no Xcode needed). `swift run CoreChecks` runs the logic tests; `scripts/e2e-transport.sh` and `node scripts/e2e.mjs` (app started with `--demo`; moves your mouse) are end-to-end. Design: `docs/designs/over-the-shoulder.md`; plan and review history: `docs/plans/v1-plan.md`.
+Swift (SwiftPM, no Xcode needed). Tests: `swift run CoreChecks` (logic), `scripts/test-agent-config.sh` (settings-file edits), `scripts/e2e-transport.sh` and `scripts/e2e-bridge.sh` (with the app running), and `node scripts/e2e.mjs` (app started with `--demo`; moves your mouse). Design: `docs/designs/over-the-shoulder.md`; plan and review history: `docs/plans/v1-plan.md`.
