@@ -49,14 +49,16 @@ final class OverlayController {
     /// "All done" only appears when the guide ends.
     func stepComplete() {
         pointer.confirm()
-        card.show(CardSpec(key: "between", header: "STEP \(stepNumber) ✓", title: "Got it", lines: ["Next step coming…"],
+        card.show(CardSpec(key: "between", header: "STEP \(stepNumber) ✓", title: "Got it",
+                           lines: ["Next step coming…", "If your AI is asking for permission, approve it there."],
                            tone: .ok, showActions: false))
     }
 
     /// Between steps, while the agent decides what to say next.
     func waitingForAgent(_ line: String) {
         pointer.updateSpotlight(on: false)
-        card.show(CardSpec(key: "wait", header: "STEP \(stepNumber)", title: "One moment…", lines: [line], tone: .info, showActions: false))
+        card.show(CardSpec(key: "wait", header: "STEP \(stepNumber)", title: "One moment…",
+                           lines: [line, "If your AI is asking for permission, approve it there."], tone: .info, showActions: false))
     }
 
     /// The session ended: say how for 3 s, then hide everything. `finished` = the agent completed the guide.
