@@ -41,13 +41,21 @@ public struct TokenStore {
         let dir = file.deletingLastPathComponent()
         try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        try? fm.removeItem(at: file)
-        // Create with 0600 from the start so the token is never briefly world-readable.
-        guard fm.createFile(atPath: file.path, contents: Data(token.utf8), attributes: [.posixPermissions: 0o600]) else {
+        // Write a 0600 temp file, then rename over the old one: never world-readable, and a crash
+        // mid-way leaves either the old token or the new one, never no file.
+        let tmp = dir.appendingPathComponent(".token-\(UUID().uuidString)")
+        guard fm.createFile(atPath: tmp.path, contents: Data(token.utf8), attributes: [.posixPermissions: 0o600]) else {
+            throw TokenError.write
+        }
+        guard rename(tmp.path, file.path) == 0 else {
+            try? fm.removeItem(at: tmp)
             throw TokenError.write
         }
         return token
     }
+
+    /// The saved token if it is present and safe, without ever creating or replacing one.
+    public func peek() -> String? { try? read() }
 
     func read() throws -> String {
         let attrs = try FileManager.default.attributesOfItem(atPath: file.path)

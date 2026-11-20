@@ -14,6 +14,28 @@ enum PrivateApps {
     ]
 }
 
+enum Privacy {
+    /// The user is in a private app, or a browser showing a private site (by its window title).
+    static func isPrivate(_ app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        let id = app.bundleIdentifier ?? ""
+        if PrivateApps.bundleIDs.contains(id) { return true }
+        guard PrivateSites.browsers.contains(id) else { return false }
+        return PrivateSites.isPrivate(bundleID: id, windowTitle: AX.windowTitle(pid: app.processIdentifier))
+    }
+
+    /// Windows that must never be captured: ours, private apps', and browser windows on private sites.
+    static func excludedWindows(_ content: SCShareableContent, excludeSelf: Bool) -> [SCWindow] {
+        let me = getpid()
+        return content.windows.filter { w in
+            guard let app = w.owningApplication else { return false }
+            if excludeSelf && app.processID == me { return true }
+            if PrivateApps.bundleIDs.contains(app.bundleIdentifier) { return true }
+            return PrivateSites.isPrivate(bundleID: app.bundleIdentifier, windowTitle: w.title)
+        }
+    }
+}
+
 struct Snapshot {
     let id: String
     let created: Date
@@ -34,20 +56,21 @@ final class Capture {
     private func captureFull(excludeSelf: Bool) async throws -> (CGImage, SCDisplay, Int) {
         guard CGPreflightScreenCaptureAccess() else { throw CaptureError.noPermission }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // The display showing the app the user is in (multi-monitor), else the one under the mouse.
+        let me = getpid()
+        let front = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == me ? nil : $0.processIdentifier }
+        let frontWindow = content.windows.filter { $0.owningApplication?.processID == front && $0.isOnScreen && $0.windowLayer == 0 }
+            .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
         let mouse = Screens.toGlobal(NSEvent.mouseLocation)
-        guard let display = content.displays.first(where: { $0.frame.contains(mouse) }) ?? content.displays.first else {
+        guard let display = content.displays.first(where: { d in frontWindow.map { d.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) } ?? false })
+                ?? content.displays.first(where: { $0.frame.contains(mouse) }) ?? content.displays.first else {
             throw CaptureError.noDisplay
         }
-        let me = getpid()
-        let excluded = content.applications.filter {
-            (excludeSelf && $0.processID == me) || PrivateApps.bundleIDs.contains($0.bundleIdentifier)
-        }
-        let hidden = Set(content.windows.filter {
-            guard let app = $0.owningApplication else { return false }
-            return PrivateApps.bundleIDs.contains(app.bundleIdentifier) && $0.frame.intersects(display.frame) && $0.isOnScreen
-        }.compactMap { $0.owningApplication?.bundleIdentifier }).count
+        // Exclude by window: ours, private apps', and browser windows on private sites (review fix).
+        let excluded = Privacy.excludedWindows(content, excludeSelf: excludeSelf)
+        let hidden = excluded.filter { $0.owningApplication?.processID != me && $0.isOnScreen && $0.frame.intersects(display.frame) }.count
 
-        let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
+        let filter = SCContentFilter(display: display, excludingWindows: excluded)
         let cfg = SCStreamConfiguration()
         let backing = Double(filter.pointPixelScale)
         cfg.width = Int(Double(display.width) * backing)
@@ -78,9 +101,12 @@ final class Capture {
             TextBox(text: $0.text, rect: CGRect(x: $0.rect.minX * k, y: $0.rect.minY * k, width: $0.rect.width * k, height: $0.rect.height * k),
                     confidence: $0.confidence)
         }
-        let secret = boxes.filter { Redactor.isSecretLike($0.text) }.map(\.rect)
+        let secret = zip(boxes, Redactor.secretBoxes(boxes)).filter(\.1).map(\.0.rect)
         guard let small = Capture.resize(full, width: w, height: h, blackout: secret), let jpeg = Capture.jpeg(small) else { throw CaptureError.encode }
-        let clean = boxes.map { TextBox(text: Redactor.redact($0.text), rect: $0.rect, confidence: $0.confidence) }
+        let flags = Redactor.secretBoxes(boxes)
+        let clean = zip(boxes, flags).map { b, secret in
+            TextBox(text: secret ? "[redacted]" : Redactor.redact(b.text), rect: b.rect, confidence: b.confidence)
+        }
         let mapping = SnapshotMapping(displayID: display.displayID, origin: display.frame.origin,
                                       scale: Double(w) / Double(display.frame.width), width: w, height: h)
         return Snapshot(id: String(UUID().uuidString.prefix(8)).lowercased(), created: Date(), mapping: mapping, jpeg: jpeg, texts: clean,

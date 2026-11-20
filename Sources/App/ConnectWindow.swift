@@ -1,5 +1,5 @@
-// "Connect an agent" (S2): the setup line (token masked on screen, real one only via Copy, clipboard
-// cleared after 60 s), the allow rule, reconnect help, and token rotation.
+// "Connect an agent" (S2): the setup line (it reads the token from its 0600 file when run, so no secret is
+// shown, copied or kept in shell history), the allow rule, reconnect help, and token rotation.
 import AppKit
 import Core
 
@@ -41,7 +41,7 @@ final class ConnectWindow: NSObject, NSWindowDelegate {
         f.font = mono ? .monospacedSystemFont(ofSize: size - 1, weight: weight) : .systemFont(ofSize: size, weight: weight)
         f.textColor = color
         f.preferredMaxLayoutWidth = 510
-        f.isSelectable = !mono  // the masked line isn't worth selecting; Copy carries the real token
+        f.isSelectable = true
         return f
     }
 
@@ -59,7 +59,7 @@ final class ConnectWindow: NSObject, NSWindowDelegate {
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 22, bottom: 18, right: 22)
         if !notice.isEmpty { stack.addArrangedSubview(text(notice, weight: .semibold, color: .systemOrange)) }
         stack.addArrangedSubview(text("Claude Code — run this once in Terminal:", weight: .semibold))
-        stack.addArrangedSubview(text(SetupLine.masked(port: port, token: token()), mono: true, color: .secondaryLabelColor))
+        stack.addArrangedSubview(text(SetupLine.claudeCode(port: port), mono: true, color: .secondaryLabelColor))
         let row = NSStackView()
         row.orientation = .horizontal
         row.addArrangedSubview(button("Copy setup line", #selector(copyLine)))
@@ -74,22 +74,15 @@ final class ConnectWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func copyLine() {
-        copy(SetupLine.claudeCode(port: port, token: token()), clearAfter: 60)
+        copy(SetupLine.claudeCode(port: port))
         RunLog.event("setup_line_copied", [:])
     }
 
-    @objc private func copyRule() { copy(SetupLine.allowRule, clearAfter: nil) }
+    @objc private func copyRule() { copy(SetupLine.allowRule) }
 
-    /// Copies, and if this was a secret, clears it after `clearAfter` s unless the user copied something else.
-    private func copy(_ s: String, clearAfter: TimeInterval?) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(s, forType: .string)
-        guard let t = clearAfter else { return }
-        let stamp = pb.changeCount
-        DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-            if pb.changeCount == stamp { pb.clearContents() }
-        }
+    private func copy(_ s: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
     }
 
     @objc private func rotate() {

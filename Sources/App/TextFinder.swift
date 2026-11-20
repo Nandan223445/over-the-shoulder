@@ -5,7 +5,7 @@ import Foundation
 import Vision
 
 enum TextFinder {
-    static let queue = DispatchQueue(label: "dev.overtheshoulder.eyes", qos: .userInitiated)
+    static let queue = DispatchQueue(label: "dev.overtheshoulder.ocr", qos: .userInitiated)
 
     /// Text boxes in the image's own pixels (top-left origin).
     static func recognize(_ image: CGImage) async -> [TextBox] {

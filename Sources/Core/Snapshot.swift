@@ -64,15 +64,11 @@ public struct TextBox: Sendable, Equatable {
 public enum TextMatch {
     /// Boxes whose text contains `want` (case- and space-insensitive); exact matches first.
     public static func find(_ want: String, in boxes: [TextBox]) -> [TextBox] {
-        let w = norm(want)
+        let w = Matcher.norm(want)
         guard !w.isEmpty else { return [] }
-        let exact = boxes.filter { norm($0.text) == w }
-        let contains = boxes.filter { norm($0.text) != w && norm($0.text).contains(w) }
+        let exact = boxes.filter { Matcher.norm($0.text) == w }
+        let contains = boxes.filter { Matcher.norm($0.text) != w && Matcher.norm($0.text).contains(w) }
         return exact + contains
-    }
-
-    static func norm(_ s: String) -> String {
-        s.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 }
 

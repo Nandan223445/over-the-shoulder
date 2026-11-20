@@ -74,6 +74,17 @@ final class Pointer {
         ghost.lineWidth = 1.2
         ghost.opacity = 0
         root.addSublayer(ghost)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensChanged() }
+        }
+    }
+
+    /// A display was added, removed or rearranged: cover the new union and re-place the ring.
+    private func screensChanged() {
+        let union = NSScreen.screens.reduce(NSRect.zero) { $0.union($1.frame) }
+        window.setFrame(union, display: true)
+        window.contentView?.frame = NSRect(origin: .zero, size: union.size)
+        if visible, let t = target { show(t, text: tipText.string as? String ?? "", first: false) } else { updateSpotlight(on: false) }
     }
 
     func local(_ rect: CGRect, pad: CGFloat = 5) -> CGRect {

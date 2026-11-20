@@ -54,6 +54,11 @@ final class Tools {
     private func dispatch(_ name: String, _ args: [String: Any], session: String, token: CallToken) async -> StepResult {
         func err(_ p: [String: Any]) -> StepResult { StepResult(payload: p, isError: true) }
         let noSession = err(["error": "no_session", "detail": "call start_guide first"])
+        // A guide belongs to the connection that started it (review decision): another agent sharing
+        // the token can't drive or end it. The user can always end it from the card or the menu bar.
+        let notYours = err(["error": "guide_owned_by_other_connection",
+                            "detail": "Another connection started this guide. Ask the user to click End guide, or wait 2 minutes for it to time out."])
+        let owned = guide.map { $0.mcpSession == session } ?? false
         switch name {
         case "start_guide":
             guard let goal = (args["goal"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty else {
@@ -68,12 +73,14 @@ final class Tools {
 
         case "end_guide":
             guard let g = guide else { return StepResult(payload: ["status": "ended", "detail": "no session was open"]) }
+            guard owned else { return notYours }
             let summary = (args["summary"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
             endGuide(message: "✓ " + (summary ?? "All done"), finished: true)
             return StepResult(payload: ["status": "ended", "session_id": g.id])
 
         case "guide_step":
             guard guide != nil else { return noSession }
+            guard owned else { return notYours }
             switch StepSpec.parse(args) {
             case .failure(let e): return err(e.json)
             case .success(let spec):
@@ -85,11 +92,13 @@ final class Tools {
 
         case "wait":
             guard guide != nil else { return noSession }
+            guard owned else { return notYours }
             guard let id = args["step_id"] as? String, !id.isEmpty else { return err(ArgError("step_id", "required").json) }
             return await runner.wait(id, token: token)
 
         case "look":
             guard guide != nil else { return noSession }
+            guard owned else { return notYours }
             let (p, isErr, jpeg) = await look()
             return StepResult(payload: p, isError: isErr, jpeg: jpeg)
 
@@ -140,9 +149,9 @@ final class Tools {
         lastSnapshot = snap
         let front = runner.frontApp()
         var controls: [[String: Any]] = []
-        if let front, AXIsProcessTrusted(), !PrivateApps.bundleIDs.contains(front.bundleIdentifier ?? "") {
+        if let front, AXIsProcessTrusted(), !Privacy.isPrivate(front) {
             let pid = front.processIdentifier
-            let items = await withCheckedContinuation { cont in TextFinder.queue.async { cont.resume(returning: AX.controls(pid: pid)) } }
+            let items = await withCheckedContinuation { cont in AX.queue.async { cont.resume(returning: AX.controls(pid: pid)) } }
             controls = items.compactMap { it in
                 let r = snap.mapping.toImage(it.rect)
                 guard r.maxX > 0, r.maxY > 0, r.minX < Double(snap.mapping.width), r.minY < Double(snap.mapping.height) else { return nil }
@@ -196,10 +205,20 @@ enum RunLog {
         return dir.appendingPathComponent("run.jsonl")
     }()
 
+    nonisolated(unsafe) static let stamp = ISO8601DateFormatter()  // only used on `queue`
+    static let queue = DispatchQueue(label: "dev.overtheshoulder.log", qos: .utility)
+
     static func event(_ name: String, _ fields: [String: Any]) {
         var obj = fields
         obj["event"] = name
-        obj["ts"] = ISO8601DateFormatter().string(from: Date())
+        let now = Date()
+        let body = MCPCore.encode(obj)
+        queue.async { write(body, at: now) }
+    }
+
+    private static func write(_ body: Data, at time: Date) {
+        guard var obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return }
+        obj["ts"] = stamp.string(from: time)
         var line = MCPCore.encode(obj)
         line.append(0x0A)
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > maxBytes {

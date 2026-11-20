@@ -11,15 +11,47 @@ import Foundation
     privacyChecks()
     timerChecks()
     setupChecks()
+    reviewFixChecks()
 }
 
 @MainActor func setupChecks() {
-    let line = SetupLine.claudeCode(port: 47823, token: "abcd1234")
-    check(line.contains("http://127.0.0.1:47823/mcp") && line.contains("Bearer abcd1234"), "setup line has URL and token")
+    let line = SetupLine.claudeCode(port: 47823)
+    check(line.contains("http://127.0.0.1:47823/mcp"), "setup line has the URL")
+    check(line.contains("Bearer $(cat \"$HOME/Library/Application Support/OverTheShoulder/token\")"),
+          "setup line reads the token from its file (never on the clipboard or in history)")
     check(line.hasPrefix("claude mcp remove over-the-shoulder -s user"), "setup line replaces an old entry")
-    let masked = SetupLine.masked(port: 47823, token: "abcd1234")
-    check(!masked.contains("abcd1234") && masked.contains("••••1234"), "on-screen line masks the token")
     check(SetupLine.allowRule == "mcp__over-the-shoulder", "allow rule names the server")
+}
+
+@MainActor func reviewFixChecks() {
+    // Early "done" (review decision): screen-state checks must become true during the step.
+    let text = Postcondition.textVisible("Opened it"), app = Postcondition.appInstalled("Rectangle")
+    check(Completion.decide(text, passNow: true, passedAtFirstCheck: false, userActed: false) == (true, false), "text appears during the step → done")
+    check(Completion.decide(text, passNow: true, passedAtFirstCheck: true, userActed: false) == (false, false), "text already on screen → not done until the user acts")
+    check(Completion.decide(text, passNow: true, passedAtFirstCheck: true, userActed: true) == (true, false), "already-true text + user action → done")
+    check(Completion.decide(app, passNow: true, passedAtFirstCheck: true, userActed: false) == (true, true), "already installed → done, flagged already_done")
+    check(Completion.decide(app, passNow: false, passedAtFirstCheck: true, userActed: true) == (false, false), "not passing → never done")
+
+    // Redaction beyond single lines.
+    func box(_ t: String, _ x: Double, _ y: Double, _ w: Double = 200) -> TextBox { TextBox(text: t, rect: CGRect(x: x, y: y, width: w, height: 14), confidence: 1) }
+    check(Redactor.isSecretLike("sk–ant–api03-AbCdEfGhIjKlMnOpQrStUv"), "OCR en-dash variant of a key is redacted")
+    let wrapped = Redactor.secretBoxes([box("token sk-ant-api03-AbCd", 10, 10), box("EfGhIjKlMnOpQrStUvWx and more", 10, 26)])
+    check(wrapped == [true, true], "a key wrapped onto the next line is blacked out on both lines (got \(wrapped))")
+    let labelled = Redactor.secretBoxes([box("Password", 10, 10, 70), box("hunter2hunter", 90, 10, 100), box("Sign in", 10, 60, 60)])
+    check(labelled == [false, true, false], "the value beside a Password label is blacked out (got \(labelled))")
+    check(Redactor.secretBoxes([box("Open Anyway", 10, 10), box("Cancel", 10, 26)]) == [false, false], "ordinary UI text is kept")
+
+    // Private websites in browsers.
+    check(PrivateSites.isPrivate(bundleID: "com.google.Chrome", windowTitle: "Inbox (3) - me@example.com - Gmail"), "Gmail tab is private")
+    check(PrivateSites.isPrivate(bundleID: "com.apple.Safari", windowTitle: "Bitwarden Web vault"), "password vault tab is private")
+    check(!PrivateSites.isPrivate(bundleID: "com.apple.Safari", windowTitle: "Download Rectangle"), "ordinary tab is not private")
+    check(!PrivateSites.isPrivate(bundleID: "com.apple.TextEdit", windowTitle: "Gmail notes"), "non-browsers are judged by bundle id only")
+    check(!PrivateSites.isPrivate(bundleID: "com.apple.Safari", windowTitle: "Banking app tutorial"), "word match is whole-word (banking ≠ bank)")
+
+    // Tool text tracks the real defaults.
+    let gs = ToolCatalog.definitions().first { $0["name"] as? String == "guide_step" }!
+    let props = (gs["inputSchema"] as! [String: Any])["properties"] as! [String: Any]
+    check(((props["stall_s"] as! [String: Any])["description"] as! String).contains("default \(Int(StepSpec.defaultStall))"), "stall_s doc matches the default")
 }
 
 @MainActor func matcherChecks() {
@@ -126,7 +158,9 @@ final class FakeFiles: FileProbe {
     check(ev(["kind": "screen_changed"])?.pass == false, "screen_changed false until it changes")
 
     if case .failure(let e) = Postcondition.parse(["kind": "nope"]) { check(e.path == "done_when.kind", "unknown kind → field path") }
+    else { check(false, "unknown kind must fail") }
     if case .failure(let e) = Postcondition.parse(["kind": "ax_value", "label": "x"]) { check(e.path == "done_when.equals", "missing field named") }
+    else { check(false, "ax_value without equals must fail") }
     check((try? Postcondition.parse("x").get()) == nil, "non-object done_when rejected")
     check(Checks.globRegex("a.b*").firstMatch(in: "axb1", range: NSRange(location: 0, length: 4)) == nil, "glob dot is literal")
 }

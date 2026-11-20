@@ -14,6 +14,8 @@ final class FrameWatcher: NSObject {
     private(set) var lastChange = Date.distantPast
     private(set) var watchedPID: pid_t?
     private var starting = false
+    private var generation = 0  // bumps on stop(): a start that finishes after a stop shuts itself down
+    nonisolated static let streamQueue = DispatchQueue(label: "dev.overtheshoulder.frames", qos: .userInitiated)
 
     /// Watches only the windows of the app the user is in (EO7), so a spinner in another window
     /// never counts as progress. Private apps are not streamed at all.
@@ -21,20 +23,26 @@ final class FrameWatcher: NSObject {
         guard pid != watchedPID, !starting, CGPreflightScreenCaptureAccess() else { return }
         starting = true
         defer { starting = false }
+        let gen = generation
         if watchedPID != nil { lastChange = Date() }  // switching apps is itself progress
-        watchedPID = pid
         output.reset()
-        guard let pid else { await stopStream(); return }
+        guard let pid else { watchedPID = nil; await stopStream(); return }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard gen == generation else { return }
             guard let app = content.applications.first(where: { $0.processID == pid }),
-                  !PrivateApps.bundleIDs.contains(app.bundleIdentifier), app.processID != getpid() else { await stopStream(); return }
+                  !Privacy.isPrivate(NSRunningApplication(processIdentifier: pid)), app.processID != getpid() else {
+                watchedPID = pid  // known and deliberately not streamed
+                await stopStream()
+                return
+            }
             let win = content.windows.filter { $0.owningApplication?.processID == pid && $0.isOnScreen }
             let display = content.displays.first { d in win.contains { $0.frame.intersects(d.frame) } } ?? content.displays.first
             guard let display else { await stopStream(); return }
             let filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
             if let s = stream {
                 try await s.updateContentFilter(filter)
+                watchedPID = pid
             } else {
                 let cfg = SCStreamConfiguration()
                 cfg.width = max(96, display.width / 4)
@@ -52,16 +60,20 @@ final class FrameWatcher: NSObject {
                     }
                 }
                 let s = SCStream(filter: filter, configuration: cfg, delegate: nil)
-                try s.addStreamOutput(output, type: .screen, sampleHandlerQueue: TextFinder.queue)
+                try s.addStreamOutput(output, type: .screen, sampleHandlerQueue: FrameWatcher.streamQueue)
                 try await s.startCapture()
+                guard gen == generation else { try? await s.stopCapture(); return }  // stopped while starting
                 stream = s
+                watchedPID = pid
             }
         } catch {
+            watchedPID = nil  // a later tick retries
             RunLog.event("watcher_failed", ["error": "\(error)"])
         }
     }
 
     func stop() {
+        generation += 1
         watchedPID = nil
         output.reset()
         Task { await stopStream() }
@@ -81,7 +93,7 @@ final class FrameOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private var previous: [UInt8]?
     static let threshold = 3   // 0–255 luma change in one cell (frames are raw, so a static screen diffs to 0)
 
-    func reset() { TextFinder.queue.async { self.previous = nil } }
+    func reset() { FrameWatcher.streamQueue.async { self.previous = nil } }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, let px = sb.imageBuffer, let sig = FrameOutput.signature(px) else { return }

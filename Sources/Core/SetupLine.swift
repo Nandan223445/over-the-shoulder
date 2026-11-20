@@ -4,16 +4,16 @@ import Foundation
 public enum SetupLine {
     public static let serverName = "over-the-shoulder"
 
+    /// Where the app keeps its token (0600), as the shell should spell it.
+    public static let tokenPathForShell = "$HOME/Library/Application Support/OverTheShoulder/token"
+
     /// One idempotent line for Terminal: removes any old entry (e.g. after a token change), then adds.
-    public static func claudeCode(port: Int, token: String) -> String {
+    /// The token is read from its file when the line runs, so it never sits on the clipboard or in
+    /// shell history (Claude Code still stores it in ~/.claude.json, as before).
+    public static func claudeCode(port: Int) -> String {
         "claude mcp remove \(serverName) -s user 2>/dev/null; "
             + "claude mcp add --transport http -s user \(serverName) http://127.0.0.1:\(port)/mcp "
-            + "--header \"Authorization: Bearer \(token)\""
-    }
-
-    /// Shown on screen: the token is masked; only the Copy button carries the real one.
-    public static func masked(port: Int, token: String) -> String {
-        claudeCode(port: port, token: "••••" + String(token.suffix(4)))
+            + "--header \"Authorization: Bearer $(cat \"\(tokenPathForShell)\")\""
     }
 
     /// The Claude Code permission rule that lets every over-the-shoulder tool run without a prompt (D6).

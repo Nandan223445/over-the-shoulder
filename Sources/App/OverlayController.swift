@@ -73,8 +73,4 @@ final class OverlayController {
         }
     }
 
-    func hideAll() {
-        pointer.clear()
-        card.hide()
-    }
 }

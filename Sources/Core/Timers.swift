@@ -32,7 +32,6 @@ public struct StepClock: Sendable {
     public var lastProgress: Date
     public let stallS: Double
     public let timeoutS: Double
-    public var stallFired = false
 
     public init(started: Date, stallS: Double, timeoutS: Double) {
         self.started = started
@@ -41,15 +40,12 @@ public struct StepClock: Sendable {
         self.timeoutS = timeoutS
     }
 
-    /// Timeout is terminal; a stall fires once per quiet spell and is reported as `stuck(stalled)`.
+    /// Both end the step: timeout as `stuck(timeout)`, a stall as `stuck(stalled)`. Timeout wins a tie.
     public func due(now: Date) -> StepEvent? {
         if now.timeIntervalSince(started) >= timeoutS { return .timeout }
-        if !stallFired, now.timeIntervalSince(lastProgress) >= stallS { return .stall }
+        if now.timeIntervalSince(lastProgress) >= stallS { return .stall }
         return nil
     }
 
-    public mutating func progress(now: Date) {
-        lastProgress = now
-        stallFired = false
-    }
+    public mutating func progress(now: Date) { lastProgress = now }
 }

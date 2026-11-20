@@ -27,6 +27,8 @@ public struct StepSpec: Sendable, Equatable {
     public var stallS: Double
     public var timeoutS: Double
 
+    /// A blocking guide_step/wait returns `pending` after this many seconds (Claude Code drops calls at 60 s; T2).
+    public static let callDeadline: Double = 25
     public static let defaultStall: Double = 20
     public static let defaultTimeout: Double = 600
 

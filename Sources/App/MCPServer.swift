@@ -8,6 +8,7 @@ import Network
 /// Lets a long-running tool notice that the client gave up.
 final class CallToken {
     let key: String
+    weak var connection: Connection?
     private(set) var cancelReason: String?
     init(key: String) { self.key = key }
     var isCancelled: Bool { cancelReason != nil }
@@ -35,7 +36,7 @@ final class MCPServer {
         self.tools = tools
     }
 
-    /// After a token change, new requests need the new token; existing sessions keep working until they reconnect.
+    /// After a token change, every new request needs the new token (connected agents get 401 until re-setup).
     func setToken(_ token: String) { guard_ = HTTPGuard(port: port, token: token) }
 
     func start() {
@@ -84,11 +85,15 @@ final class MCPServer {
             tools.mcpSessionEnded(sid)
             conn.send(r, close: false)
         case .cancelled(let rid, let sid, let r):
-            inflight["\(sid)#\(rid)"]?.cancel("notifications/cancelled")
+            if let t = inflight["\(sid)#\(rid)"] {
+                t.cancel("notifications/cancelled")
+                t.connection?.closeNow()  // its response is dropped; don't leave that connection waiting
+            }
             RunLog.event("call_cancelled", ["via": "notifications/cancelled", "id": rid.description])
             conn.send(r, close: false)
         case .callTool(let id, let name, let args, let sid):
             let token = CallToken(key: "\(sid)#\(id)")
+            token.connection = conn
             inflight[token.key] = token
             conn.current = token
             Task { @MainActor in
@@ -160,15 +165,30 @@ final class Connection {
         guard !busy, !closed else { return }
         switch HTTPParser.parse(buffer) {
         case .incomplete:
+            // A request that never finishes arriving is dropped after 10 s (no slow-loris on loopback).
+            let size = buffer.count
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.closed, !self.busy, !self.buffer.isEmpty, self.buffer.count == size else { return }
+                    self.closeNow()
+                }
+            }
             return
         case .reject(let status, let why):
             RunLog.event("http_reject", ["status": status])
+            busy = true  // no more parsing on this connection; it closes after the reply
+            buffer.removeAll()
             send(.text(status, why), close: true)
         case .request(let req, let consumed):
             buffer.removeFirst(consumed)
             busy = true
             server.handle(req, on: self)
         }
+    }
+
+    func closeNow() {
+        markClosed("connection_closed")
+        c.cancel()
     }
 
     func send(_ r: HTTPResponse, close: Bool) {

@@ -10,6 +10,9 @@ struct AXItem {
 }
 
 enum AX {
+    /// AX calls block on the target app; they get their own queue so OCR never delays them.
+    static let queue = DispatchQueue(label: "dev.overtheshoulder.ax", qos: .userInitiated)
+
     static func attr(_ el: AXUIElement, _ name: String) -> AnyObject? {
         var v: CFTypeRef?
         return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? (v as AnyObject?) : nil

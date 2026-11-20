@@ -82,6 +82,31 @@ public struct RealFiles: FileProbe {
     }
 }
 
+extension Postcondition {
+    /// Screen-state checks can be true before the user does anything (the text is already on screen
+    /// somewhere, e.g. in the agent's own terminal). Those must become true *during* the step.
+    public var isScreenState: Bool {
+        switch self {
+        case .textVisible, .windowTitle, .axValue, .screenChanged: true
+        default: false
+        }
+    }
+}
+
+/// Whether a passing check finishes the step (review decision, 2026-11-18):
+///   - false at the step's first check, true now → finish.
+///   - screen-state, already true at the first check → finish only after the user acted
+///     (their own click/key, then a screen change).
+///   - app/file state already true at the first check → finish, flagged `alreadyDone`.
+public enum Completion {
+    public static func decide(_ p: Postcondition, passNow: Bool, passedAtFirstCheck: Bool, userActed: Bool) -> (finish: Bool, alreadyDone: Bool) {
+        guard passNow else { return (false, false) }
+        guard passedAtFirstCheck else { return (true, false) }
+        if p.isScreenState { return (userActed, false) }
+        return (true, true)
+    }
+}
+
 public struct CheckResult: Equatable, Sendable {
     public let pass: Bool
     public let value: String?

@@ -89,6 +89,27 @@ await click('Print');
 r = await run;
 ok(r.status === 'done', `screen_changed → done after the click (got ${r.status})`);
 
+// 3c. Already true at the start: a screen-state goal must not finish until the user acts (review decision).
+demo(); await sleep(1500);
+run = tool('guide_step', { say: 'Click Cancel', target: { ax_label: 'Cancel' }, done_when: { kind: 'window_title', contains: 'GuideDemo' }, stall_s: 60 });
+await sleep(4000);
+ok((await tool('demo_state')).state === 'showing', 'already-true window title does not finish the step on its own');
+await click('Cancel');
+r = await run;
+ok(r.status === 'done', `already-true goal finishes after the user acts (got ${r.status})`);
+
+// 3d. A guide belongs to the connection that started it (review decision).
+{
+  const other = { sid: null };
+  const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` };
+  const init = await fetch(URL, { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }) });
+  other.sid = init.headers.get('mcp-session-id');
+  const res = await fetch(URL, { method: 'POST', headers: { ...h, 'Mcp-Session-Id': other.sid },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'end_guide', arguments: {} } }) });
+  const out = (await res.json()).result?.structuredContent;
+  ok(out?.error === 'guide_owned_by_other_connection', `another connection cannot end this guide (got ${out?.error ?? out?.status})`);
+}
+
 // 4. Not found: candidates come back so the agent can re-plan.
 r = await tool('guide_step', { say: 'Click Frobnicate', target: { ax_label: 'Frobnicate' }, done_when: { kind: 'screen_changed' } });
 ok(r.status === 'target_not_found' && (r.candidates || []).some((c) => c.label === 'Open Anyway'), `missing target → target_not_found + candidates`);

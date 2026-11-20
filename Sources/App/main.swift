@@ -17,7 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let args = CommandLine.arguments
-        if !args.contains("--status"), let (t, reset) = try? TokenStore.standard.loadReportingReset() {
+        var tokenResult: (token: String, reset: Bool)?
+        if !args.contains("--status") {
+            do { tokenResult = try TokenStore.standard.loadReportingReset() } catch { RunLog.event("token_failed", ["error": "\(error)"]) }
+        }
+        if let (t, reset) = tokenResult {
             token = t
             tokenReset = reset
             if reset { RunLog.event("token_reset", [:]) }
@@ -64,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     enum Health { case ready, guiding, problem(String) }
 
     var health: Health {
+        if server == nil, !CommandLine.arguments.contains("--status") { return .problem("Couldn't create the access token — see Open logs folder") }
         if let s = server, s.state != "listening", s.state != "starting" { return .problem("Port \(s.port) is busy — quit the other app using it") }
         if !CGPreflightScreenCaptureAccess() { return .problem("Needs Screen Recording permission") }
         if !AXIsProcessTrusted() { return .problem("Needs Accessibility permission") }
@@ -126,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // The token must load without a prompt after a rebuild (see TokenStore for why not Keychain).
-    func tokenOK() -> Bool { (try? TokenStore.standard.load()) != nil }
+    func tokenOK() -> Bool { TokenStore.standard.peek() != nil }  // read-only: a status check never rotates
 }
 
 let app = NSApplication.shared

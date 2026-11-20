@@ -37,10 +37,15 @@ final class StepRunner {
         var lastOCR = Date.distantPast
         var texts: [TextBox] = []
         var value: String?
+        var alreadyDone = false
+        var passedAtFirstCheck: Bool?      // the done_when result on the step's first check
         var candidates: [Candidate] = []
+        var isPrivate = false              // the user is in a private app/site: check, never return labels or values
+        let generation: Int
 
-        init(_ spec: StepSpec, now: Date) {
+        init(_ spec: StepSpec, now: Date, generation: Int) {
             self.spec = spec
+            self.generation = generation
             clock = StepClock(started: now, stallS: spec.stallS, timeoutS: spec.timeoutS)
         }
     }
@@ -61,6 +66,7 @@ final class StepRunner {
 
     private(set) var current: Step?
     private var finished: [String: Step] = [:]
+    private var generation = 0            // bumps when a session ends; stale async work checks it
     private var timer: Timer?
     private var observing = false
     private var lastOtherFront: NSRunningApplication?
@@ -81,13 +87,20 @@ final class StepRunner {
         if let c = current, !c.machine.state.isTerminal {
             return StepResult(payload: ["error": "step_active", "step_id": c.id, "detail": "call wait(step_id) for the active step"], isError: true)
         }
-        let step = Step(spec, now: Date())
+        let step = Step(spec, now: Date(), generation: generation)
         current = step
         sessionClock?.stepActive = true
         let front = frontApp()
-        switch await resolve(spec.target, front: front, step: step) {
+        step.isPrivate = Privacy.isPrivate(front)
+        let resolution = await resolve(spec.target, front: front, step: step)
+        // The session may have ended while we were looking (end_guide, DELETE, idle): never show a card then.
+        guard current === step, step.machine.state == .resolving, step.generation == generation, sessionClock != nil else {
+            return StepResult(payload: ["status": "ended", "user_reason": "session_ended", "step_id": step.id])
+        }
+        switch resolution {
         case .stale:
             current = nil
+            sessionClock?.stepActive = false
             return StepResult(payload: ["error": "stale_snapshot", "detail": "target.xy needs the snapshot_id from a look() in the last 30 s; call look() again"], isError: true)
         case .noTarget:
             step.machine.apply(.found)
@@ -157,6 +170,7 @@ final class StepRunner {
         if let c = current { fire(c, .sessionEnd) }
         current = nil
         finished.removeAll()
+        generation += 1
         sessionClock = nil
         stopWatching()
         overlay.ended(message, finished: completed)
@@ -183,7 +197,7 @@ final class StepRunner {
         }
         Task { @MainActor in
             step.result = await self.buildResult(step)
-            self.finished[step.id] = step
+            if step.generation == self.generation { self.finished[step.id] = step }
         }
     }
 
@@ -192,11 +206,21 @@ final class StepRunner {
         var p: [String: Any] = ["status": o.status, "step_id": step.id]
         if let v = o.verified { p["verified"] = v }
         if let r = o.userReason { p["user_reason"] = r }
-        if let v = step.value { p["value"] = v }
-        if !step.candidates.isEmpty { p["candidates"] = step.candidates.prefix(12).map(\.json) }
+        // Labels and values come from other apps: redact key-shaped text, and return none at all when
+        // the user is in a private app or site (the check still ran; only its words stay on the Mac).
+        if step.alreadyDone { p["already_done"] = true }
+        if let v = step.value, !step.isPrivate { p["value"] = Redactor.redact(v) }
+        if !step.candidates.isEmpty, !step.isPrivate {
+            p["candidates"] = step.candidates.prefix(12).map { c in
+                var j = c.json
+                j["label"] = Redactor.redact(c.label)
+                return j
+            }
+        }
         var obs: [String: Any] = ["front_app": frontApp()?.localizedName ?? "", "wrong_clicks": step.wrongClicks,
                                   "elapsed_s": Int(Date().timeIntervalSince(step.clock.started))]
-        if let t = step.target { obs["target"] = ["label": t.label, "source": t.source] }
+        if step.isPrivate { obs["private_app"] = true }
+        if let t = step.target { obs["target"] = ["label": step.isPrivate ? "" : Redactor.redact(t.label), "source": t.source] }
         p["observation"] = obs
         p["hint"] = StepRunner.hints[o.status] ?? ""
         var jpeg: Data?
@@ -251,8 +275,12 @@ final class StepRunner {
             case .missing: break
             }
         }
-        if !axTie.isEmpty { return .tie(axTie) }
-        if PrivateApps.bundleIDs.contains(front?.bundleIdentifier ?? "") { return .none([]) }
+        if !axTie.isEmpty {
+            if t.near != nil, step.texts.isEmpty { step.texts = (try? await capture.readScreen()) ?? [] }
+            if let c = nearest(axTie, near: t.near, step: step) { return .found(c) }
+            return .tie(axTie)
+        }
+        if step.isPrivate { return .none([]) }
         let suggestions = axCands.filter { AX.interactive.contains($0.role) }.prefix(8)
             + step.texts.prefix(8).map { Candidate(role: "text", label: Redactor.redact($0.text), rect: $0.rect, source: "text") }
         return .none(Array(suggestions))
@@ -276,6 +304,7 @@ final class StepRunner {
             onSessionExpired?(e)
             return
         }
+        finished = finished.filter { now.timeIntervalSince($0.value.finishedAt ?? now) < StepRunner.resultTTL }
         guard let step = current, step.machine.state == .showing else { return }
         if let c = step.cancelledAt, step.attached == 0, now.timeIntervalSince(c) > SessionClock.cancelGrace {
             fire(step, .clientCancel)
@@ -316,6 +345,7 @@ final class StepRunner {
         // own (Spotify's lyrics preview), and a guide must never say "done" before the user acted.
         let input = clicks.lastInput
         f.screenChanged = input > step.clock.started && frames.lastChange > input
+        step.isPrivate = Privacy.isPrivate(front)
         f.since = step.clock.started
         if let pid = front?.processIdentifier, AXIsProcessTrusted() {
             if case .axValue = p { f.axValues = await eyes { AX.values(pid: pid) } }
@@ -323,8 +353,13 @@ final class StepRunner {
         }
         guard step.machine.state == .showing else { return }
         let r = Checks.evaluate(p, f)
-        if r.pass {
+        let first = step.passedAtFirstCheck ?? r.pass
+        step.passedAtFirstCheck = first
+        let acted = input > step.clock.started && frames.lastChange > input
+        let d = Completion.decide(p, passNow: r.pass, passedAtFirstCheck: first, userActed: acted)
+        if d.finish {
             step.value = r.value
+            step.alreadyDone = d.alreadyDone
             fire(step, .postcondition)
             return
         }
@@ -370,6 +405,7 @@ final class StepRunner {
             let hit = await self.eyes { AX.element(at: p) }
             var name: String?? = nil  // .some(nil) = count it, unnamed
             if let h = hit, AX.interactive.contains(h.role) || h.role == "dockitem" {
+                // The name only appears on the user's own card ("That was Print"); it never reaches the agent.
                 let l = Matcher.norm(h.label)
                 if l == want || allow.contains(l) || (step.target.map { $0.rect.intersects(h.rect) } ?? false) { return skip("target_or_allowed") }
                 name = .some(h.label.isEmpty ? nil : h.label)
@@ -403,6 +439,6 @@ final class StepRunner {
 
     /// Runs blocking AX work on the eyes queue.
     private func eyes<T>(_ work: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { cont in TextFinder.queue.async { cont.resume(returning: work()) } }
+        await withCheckedContinuation { cont in AX.queue.async { cont.resume(returning: work()) } }
     }
 }

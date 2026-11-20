@@ -27,6 +27,14 @@ do {
     try "junk".write(to: store.file, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.file.path)
     check(try store.load() != "junk", "malformed token is replaced")
+    check(try store.loadReportingReset().reset == false, "good token file → no reset notice")
+    let dirMode = (try FileManager.default.attributesOfItem(atPath: store.file.deletingLastPathComponent().path)[.posixPermissions] as! NSNumber).intValue
+    check(dirMode == 0o700, "token directory is 0700 (got \(String(dirMode, radix: 8)))")
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: store.file.path)
+    check(try store.loadReportingReset().reset == true, "unsafe token file → reset notice")
+    let fresh = TokenStore(file: dir.appendingPathComponent("fresh/token"))
+    check(try fresh.loadReportingReset().reset == false, "first install → no reset notice")
+    check(store.peek() != nil && TokenStore(file: dir.appendingPathComponent("none/token")).peek() == nil, "peek never creates a token")
     let c = try store.load(); let d = try store.rotate()
     let e = try store.load()
     check(c != d && e == d, "rotate replaces the token")
@@ -46,6 +54,10 @@ do {
     if case .incomplete = HTTPParser.parse(ok.prefix(ok.count - 1)) {} else { check(false, "partial body is incomplete") }
     if case .incomplete = HTTPParser.parse(raw("POST /mcp HTTP/1.1\nHost: x")) {} else { check(false, "partial headers are incomplete") }
     if case .request(_, let n) = HTTPParser.parse(ok + ok) { check(n == ok.count, "stops at Content-Length (pipelined bytes left)") }
+    else { check(false, "pipelined input parses its first request") }
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nHost: a\nHost: b\nContent-Length: 0\n\n"))) == 400, "duplicate Host → 400")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nAuthorization: Bearer a\nAuthorization: Bearer b\nContent-Length: 0\n\n"))) == 400, "duplicate Authorization → 400")
+    check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nNoColonHere\nContent-Length: 0\n\n"))) == 400, "header without a colon → 400")
     check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nHost: h\n\n"))) == 411, "POST without Content-Length → 411")
     check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nTransfer-Encoding: chunked\n\n"))) == 411, "chunked → 411")
     check(status(HTTPParser.parse(raw("POST /mcp HTTP/1.1\nContent-Length: 1048577\n\n"))) == 413, "body over 1 MB → 413")
@@ -73,6 +85,7 @@ do {
     check(g.check(req("POST", "/mcp", ["Authorization": "Bearer secretX"]))?.status == 401, "token prefix match → 401")
     check(g.check(HTTPRequest(method: "POST", target: "/mcp", headers: ["Host": "127.0.0.1:47823"]))?.status == 401, "no token → 401")
     check(g.check(req("GET"))?.status == 405, "GET → 405")
+    check(g.check(HTTPRequest(method: "POST", target: "/mcp", headers: ["Authorization": "Bearer secret"]))?.status == 403, "missing Host → 403")
 }
 
 // MCPCore: initialize, session, notifications, tools
@@ -107,7 +120,8 @@ do {
     } else { check(false, "tools/call dispatches") }
     let unknown = json(resp(post(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rm_rf"}}"#, sid: sid)))
     check((unknown["error"] as? [String: Any])?["code"] as? Int == -32602, "unknown tool → -32602")
-    check(resp(post(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look","arguments":[1]}}"#, sid: sid)) != nil, "non-object arguments rejected")
+    let nonObject = json(resp(post(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look","arguments":[1]}}"#, sid: sid)))
+    check((nonObject["error"] as? [String: Any])?["code"] as? Int == -32602, "non-object arguments → -32602")
     check(resp(post(#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#, sid: sid))?.status == 400, "batch → 400")
     check(resp(post("{not json", sid: sid))?.status == 400, "parse error → 400")
     check(resp(post(#"{"jsonrpc":"2.0","id":6,"method":"nope"}"#, sid: sid)).map { json($0)["error"] != nil } == true, "unknown method → error")
@@ -116,6 +130,16 @@ do {
     if case .sessionEnded = core.handle(HTTPRequest(method: "DELETE", target: "/mcp", headers: ["Mcp-Session-Id": sid ?? ""])) {} else { check(false, "DELETE ends session") }
     check(resp(post(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#, sid: sid))?.status == 404, "deleted session → 404")
     check(ToolCatalog.definitions(includeSpike: true).count == 6, "spike tool only when asked")
+
+    // Session cap: the 33rd initialize evicts the oldest, not the newest.
+    let capped = MCPCore(tools: ToolCatalog.definitions(), name: "t", version: "0", instructions: "i")
+    var ids: [String] = []
+    for i in 0...MCPCore.maxSessions {
+        if case .respond(let r) = capped.handle(HTTPRequest(method: "POST", target: "/mcp", headers: ["Content-Type": "application/json"],
+                                                            body: Data(#"{"jsonrpc":"2.0","id":\#(i),"method":"initialize"}"#.utf8))),
+           let id = r.headers.first(where: { $0.0 == "Mcp-Session-Id" })?.1 { ids.append(id) }
+    }
+    check(ids.count == MCPCore.maxSessions + 1 && !capped.sessions.contains(ids[0]) && capped.sessions.contains(ids.last!), "oldest session evicted at the cap")
 }
 
 
